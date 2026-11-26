@@ -287,8 +287,10 @@ In the app (`Ignite.Core/Updates`):
 Verified on Windows on 2026-11-26 with locally packed versions and `IGNITE_UPDATE_SOURCE`: an
 installed 0.0.1 offered 0.0.2, downloaded it (as a 220 KB delta) only after Download was
 pressed, and restarted into 0.0.2; 0.0.2 then downloaded 0.0.3, was closed without
-restarting, and came back as 0.0.3 on the next start. The GitHub workflow and the Linux
-AppImage have not run yet; they will on the first tag.
+restarting, and came back as 0.0.3 on the next start. The workflow published v0.1.0 on
+2026-11-26 (`Ignite-win-x64-Setup.exe`, `Ignite-win-x64-Portable.zip`,
+`Ignite-linux-x64.AppImage`, the full packages and `releases.<channel>.json`). Not yet
+verified: running the AppImage on Linux, and an update between two GitHub releases.
 
 ## Testing approach
 
