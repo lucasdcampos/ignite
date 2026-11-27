@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Serialization;
 using System.Web;
@@ -9,9 +10,11 @@ namespace Ignite.Psn;
 
 public sealed record PsnTokens(string AccessToken, string? RefreshToken, DateTimeOffset ExpiresAt);
 
-/// <summary>PSN sign-in used to obtain the account id (docs/protocol/02-psn-account.md).</summary>
+/// <summary>PSN sign-in used to obtain the account id and tokens (docs/protocol/02-psn-account.md).</summary>
 public sealed class PsnAuthClient
 {
+    private const string ClientDeviceIdPrefix = "0000000700410080";
+
     private readonly HttpClient _http;
     private readonly PsnOAuthOptions _options;
     private readonly TimeProvider _time;
@@ -21,7 +24,14 @@ public sealed class PsnAuthClient
         _http = http;
         _options = options;
         _time = time ?? TimeProvider.System;
+        ClientDeviceId = ClientDeviceIdPrefix + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
     }
+
+    /// <summary>
+    /// The client duid sent with sign-in; tokens obtained with it can open the push channel of
+    /// an internet connection (docs/protocol/15-psn-session.md#client-device-id-duid).
+    /// </summary>
+    public string ClientDeviceId { get; }
 
     public Uri LoginUri
     {
@@ -40,6 +50,7 @@ public sealed class PsnAuthClient
             query["smcid"] = "remoteplay";
             query["prompt"] = "always";
             query["PlatformPrivacyWs1"] = "minimal";
+            query["duid"] = ClientDeviceId;
             return new Uri($"{PsnOAuthOptions.AuthorizeEndpoint}?{query}");
         }
     }
