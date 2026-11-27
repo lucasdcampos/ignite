@@ -100,6 +100,23 @@ Read the header block until `\r\n\r\n` (timeout 3 s).
 Registration succeeds only if `PS5-RegistKey`, `RP-Key` and `PS5-Mac` are all present and
 valid.
 
+## Registration over PSN
+
+An [internet connection](15-psn-session.md) registers at the start of every connection,
+without a PIN and without the UDP search. The differences from the steps above:
+
+- The registration cipher and aeropause use the
+  [PSN registration keys](03-rpcrypt.md#registration-keys-ps5-over-psn) (customData1, data1,
+  data2 from the PSN session) instead of the PIN. The payload layout and inner header block
+  are the same.
+- The request goes over [SCE RUDP](17-rudp.md#http-like-request-and-response) on the punched
+  ctrl path: header block and payload are sent together as one request.
+- `HOST` carries the client's LAN address (its `LOCAL` candidate) instead of `10.0.2.15`.
+- The response header block and body arrive together in one RUDP data frame.
+
+The resulting regist key and RP key are used for this connection's session request and ctrl
+channel. They are valid for that account on that console like PIN-based keys.
+
 ## Error codes (`RP-Application-Reason`)
 
 These codes are shared with the session request.

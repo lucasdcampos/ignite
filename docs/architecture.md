@@ -3,14 +3,16 @@
 ## Goals
 
 - Sign in with a PSN account, register a PS5 on the local network, stream and play.
+- Play from another network without opening router ports: PSN introduces the client and the
+  console, and both punch through their NATs ([internet connection](#internet-connection)).
 - Low latency, correct rendering, configurable quality (resolution, fps, codec, HDR, bitrate).
 - Windows and Linux as first-class platforms. macOS should not be blocked by design choices.
 
 ## Non-goals (for now)
 
-PS4 consoles, remote play over the internet through Sony's servers. Playing from another
-network is supported only through [console sharing](#console-sharing), where a computer on
-the console's network relays the traffic.
+PS4 consoles. Besides the internet connection, playing from another network is also possible
+through [console sharing](#console-sharing), where a computer on the console's network relays
+the traffic; it still works where hole punching cannot (both sides behind symmetric NATs).
 
 ## Technology choices
 
@@ -157,6 +159,19 @@ technical options stay behind "Customize" and "Advanced".
   without the faint haze left by its background removal).
 - PSN sign-in ends on a redirect page the app cannot intercept: the user copies its address
   and the app picks it up from the clipboard (or a "Paste address" button).
+
+## Internet connection
+
+Lets a PSN account that is a user on the console play on it from any network, with no VPN and
+no opened ports. PSN servers only introduce the two sides: the client asks PSN to start a
+Remote Play session, the console joins it, and both exchange their address candidates through
+PSN messages. Each side then sends UDP probes to the other's candidates until a pair answers
+(UDP hole punching). Two UDP paths are punched, one that carries registration, the session
+request and the ctrl channel over the console's reliable UDP protocol (SCE RUDP), and one that
+carries senkusha and the Takion stream. The stream never passes through PSN.
+
+The protocol is described in [PSN Remote Play session](protocol/15-psn-session.md),
+[hole punching](protocol/16-hole-punching.md) and [SCE RUDP](protocol/17-rudp.md).
 
 ## Console sharing
 

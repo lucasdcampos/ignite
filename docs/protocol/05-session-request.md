@@ -28,6 +28,10 @@ Rp-Version: 1.0\r\n
 \r\n
 ```
 
+On an internet connection the request is sent over [SCE RUDP](17-rudp.md) instead of TCP,
+and `Host` names the console address and port selected by
+[hole punching](16-hole-punching.md#per-path-exchange) for the ctrl path.
+
 `RP-Registkey` is the hex encoding of the stored regist key bytes up to the first NUL. Since
 those bytes are themselves ASCII hex text, this equals the original `PS5-RegistKey` header
 value from registration.

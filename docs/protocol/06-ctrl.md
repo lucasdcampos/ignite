@@ -5,6 +5,10 @@ client, delivers the **session id** needed by the stream connection, and carries
 out-of-band commands (heartbeats, login passcode, rest mode, PS button, etc.). It stays open
 for the whole session; closing it ends the session.
 
+On an internet connection the same requests and messages travel over
+[SCE RUDP](17-rudp.md#ctrl-channel-over-rudp) on the punched ctrl path instead of TCP, and
+`Host` uses the console address and port selected by hole punching.
+
 All encrypted values use the session RP cipher (see [RP crypt](03-rpcrypt.md#session-keys))
 with two independent counters, both starting at 0 for each ctrl connection:
 

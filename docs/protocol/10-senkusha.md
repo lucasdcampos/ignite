@@ -8,6 +8,10 @@ fragments.
 The socket has "don't fragment" set so that oversized probes are dropped instead of
 fragmented.
 
+On an internet connection senkusha runs on the punched data path socket instead of a socket
+to port 9297, and that socket stays open afterwards for the stream connection
+([SCE RUDP](17-rudp.md#order-of-the-internet-connection)).
+
 ## Flow
 
 1. Takion handshake (see [Takion](07-takion.md#handshake)).

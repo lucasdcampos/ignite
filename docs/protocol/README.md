@@ -1,9 +1,9 @@
-# Sony Remote Play protocol (PS5, local network)
+# Sony Remote Play protocol (PS5)
 
-This folder describes the protocol spoken between a Remote Play client and a PlayStation 5
-on the same local network. It is written from studying open source projects like Chiaki,
-which reverse engineered the official app. It
-covers only what Ignite needs: PS5, LAN, video, audio and controller input.
+This folder describes the protocol spoken between a Remote Play client and a PlayStation 5,
+on the same local network or over the internet with PSN's help. It is written from studying
+open source projects like Chiaki, which reverse engineered the official app. It covers only
+what Ignite needs: PS5, video, audio and controller input.
 
 Everything here was observed behavior, not an official specification. When a real console
 disagrees with this document, the console is right and the document must be fixed.
@@ -41,9 +41,14 @@ disagrees with this document, the console is right and the document must be fixe
 | 9297 | UDP | Senkusha network probe (Takion) |
 | 9303–9319 | UDP | Local port range the client binds for discovery (falls back to any port) |
 
-The client starts every exchange and the console answers the address and port the request
-came from; the console never opens a connection to the client. This is what lets a relay on
-the console's network forward the ports unchanged
+Over the internet the console cannot be discovered or reached directly. PSN introduces the
+two sides, both punch UDP paths through their NATs, and the TCP exchanges run over a reliable
+UDP protocol instead ([PSN session](15-psn-session.md), [hole punching](16-hole-punching.md),
+[SCE RUDP](17-rudp.md)).
+
+On a LAN the client starts every exchange and the console answers the address and port the
+request came from; the console never opens a connection to the client. This is what lets a
+relay on the console's network forward the ports unchanged
 ([console sharing](../architecture.md#console-sharing)).
 
 ## Documents
@@ -62,6 +67,9 @@ the console's network forward the ports unchanged
 12. [Audio](12-audio.md)
 13. [Controller input and feedback](13-input.md)
 14. [Congestion reports](14-congestion.md)
+15. [PSN Remote Play session (internet connection)](15-psn-session.md)
+16. [Hole punching](16-hole-punching.md)
+17. [SCE RUDP](17-rudp.md)
 
 ## Persistent data per console
 

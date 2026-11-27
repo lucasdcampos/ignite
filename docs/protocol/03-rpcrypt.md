@@ -53,6 +53,26 @@ aeropause[i] = ((ambassador[i] XOR KEYS_1[i * 0x20 + key_1_off]) + 0xD3 + i) mod
 
 (`0xD3` is `-0x2D` as a byte.)
 
+## Registration keys (PS5, over PSN)
+
+An [internet connection](15-psn-session.md) registers with keys handed out by the PSN session
+instead of a PIN. `customData1` (16 bytes, published by the console) is first encrypted with a
+temporary RP cipher whose `bright` is **data1** and whose `ambassador` is **data2** (the two
+random values the client sent when starting the session), at counter 0:
+
+```
+e = RP-encrypt(bright = data1, ambassador = data2, counter 0, customData1)     // 16 bytes
+bright[i] = KEYS_0[i * 0x20 + key_0_off] XOR e[i]                              for i in 0..15
+```
+
+`ambassador` is again 16 random bytes, but its obfuscated copy uses a different formula:
+
+```
+aeropause[i] = ((ambassador[i] - i + 0x2B) mod 256) XOR KEYS_1[i * 0x20 + key_1_off]
+```
+
+The tables are the same `KEYS_0` and `KEYS_1` as for PIN registration.
+
 ## Session keys
 
 After the session request returns a 16-byte **nonce**, the cipher for the ctrl channel and
@@ -91,5 +111,6 @@ blocks, while Remote Play messages have arbitrary lengths.
 ## Test vectors
 
 Known-answer tests must cover: IV derivation for counters 0, 1 and a large value; a
-registration payload built from a fixed ambassador, PIN and filler; and session key
-derivation from a fixed nonce and morning.
+registration payload built from a fixed ambassador, PIN and filler; the PSN registration keys
+and aeropause from fixed customData1, data1, data2 and ambassador; and session key derivation
+from a fixed nonce and morning.

@@ -25,7 +25,10 @@ Requests to the token endpoint authenticate with HTTP Basic auth using
 1. Open the authorize URL in a browser (system browser or embedded web view) with:
    `service_entity=urn:service-entity:psn`, `response_type=code`, `client_id`,
    `redirect_uri`, `scope`, `request_locale=en_US`, `ui=pr`, `service_logo=ps`,
-   `layout_type=popup`, `smcid=remoteplay`, `prompt=always`, `PlatformPrivacyWs1=minimal`.
+   `layout_type=popup`, `smcid=remoteplay`, `prompt=always`, `PlatformPrivacyWs1=minimal`,
+   and `duid=<client duid>`. The client duid ([PSN session](15-psn-session.md#client-device-id-duid))
+   binds the token to this installation; the push notification channel of an internet
+   connection needs a token obtained with it.
 2. After sign-in, the browser is redirected to the redirect URI with `?code=<code>`. The
    redirect page itself is irrelevant; the client only needs the `code` query parameter.
    With a system browser the user copies the final URL: Ignite watches the clipboard while
@@ -43,8 +46,11 @@ Requests to the token endpoint authenticate with HTTP Basic auth using
    what registration sends and what users usually see.
 
 The refresh token can be exchanged later with `grant_type=refresh_token&refresh_token=...`
-(same scope and redirect URI) if a new access token is ever needed. For LAN play only the
-account id is required, so Ignite stores the account id and treats tokens as optional.
+(same scope and redirect URI) for a new access token. For LAN play only the account id is
+required. An [internet connection](15-psn-session.md) needs a fresh access token every time,
+so Ignite stores the refresh token (protected, see `docs/architecture.md`) and refreshes before
+each internet connection. The response may carry a new refresh token, which replaces the
+stored one.
 
 ## Manual fallback
 
