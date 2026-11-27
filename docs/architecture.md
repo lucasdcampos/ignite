@@ -35,15 +35,18 @@ src/
   Ignite.Protocol     Pure protocol: discovery, registration, session request, ctrl channel,
                       Takion transport, stream crypto, stream connection, senkusha,
                       AV packet reassembly and FEC, controller feedback encoding,
-                      RemotePlaySession (the whole connection sequence).
+                      SCE RUDP, hole punching (STUN, connectivity checks, punch messages),
+                      RemotePlaySession (the whole connection sequence, LAN or internet).
                       Depends on the BCL and Google.Protobuf only.
-  Ignite.Psn          PSN OAuth sign-in and account id retrieval (HTTP only).
+  Ignite.Psn          PSN OAuth sign-in and account id retrieval, the Remote Play session API
+                      and push notification channel (HTTP and WebSocket only).
   Ignite.Media        Video decoding (FFmpeg) and audio decoding (Opus). No windowing.
   Ignite.Relay        Console relay: listens on the Remote Play ports and forwards them to
                       a console, so clients on other networks can reach it.
                       Depends on the BCL and Ignite.Protocol (ports, subnet helpers) only.
   Ignite.Core         Settings and quality presets, registered consoles, PSN account,
-                      console browser (continuous discovery), console sharing, updates.
+                      console browser (continuous discovery), console sharing, internet
+                      connections, updates.
   Ignite.App          Executable "Ignite": SDL3 window, ImGui UI, video presentation, audio
                       output, gamepad/keyboard input, stream controller.
 tests/
@@ -53,8 +56,8 @@ tests/
 
 Dependency direction: `App -> Core -> (Protocol, Psn, Media, Relay)`, and `Relay -> Protocol`.
 `Protocol`, `Psn` and `Media` do not reference each other. Interfaces that cross boundaries
-(`IStreamSink`, `IVideoReceiverSink`, `IFeedbackTransport`, `ITakionHandler`, `IConsoleRelay`)
-are defined by the lower layer.
+(`IStreamSink`, `IVideoReceiverSink`, `IFeedbackTransport`, `ITakionHandler`, `IConsoleRelay`,
+`IPunchSignaling`, `IPsnPushChannel`) are defined by the lower layer.
 
 ## Threading model
 
@@ -172,6 +175,37 @@ carries senkusha and the Takion stream. The stream never passes through PSN.
 
 The protocol is described in [PSN Remote Play session](protocol/15-psn-session.md),
 [hole punching](protocol/16-hole-punching.md) and [SCE RUDP](protocol/17-rudp.md).
+
+- `Ignite.Psn/RemotePlay`: `PsnRemotePlayApi` (console list, session, start command, session
+  messages), `PsnPushChannel` (the notification WebSocket, pinged every 5 s) and
+  `PsnRemotePlaySession`, which opens a session, starts it for a console duid and returns
+  data1, data2 and customData1. Sign-in sends a client duid so the token can open the push
+  channel; installations signed in before that must sign in again.
+- `Ignite.Protocol/Punch`: `PunchSession` keeps the client sid and hashed id, numbers the
+  requests and answers every console OFFER as soon as it arrives. It speaks through
+  `IPunchSignaling`, so the protocol does not depend on PSN. `PathPuncher` negotiates one path:
+  candidates (LAN address, STUN from two servers with port prediction for NATs that step their
+  ports), OFFER, connectivity checks, ACCEPT, and answering the console's checks until both
+  sides accepted.
+- `Ignite.Protocol/Rudp`: `RudpChannel` owns the ctrl path socket: handshakes, HTTP-like
+  exchanges, resends until acknowledged, and it drops data frames the console repeats so the
+  ctrl cipher counter cannot drift. `CtrlChannel` runs on a TCP or an RUDP transport.
+- `RemotePlaySession.ConnectOverInternetAsync` runs the sequence of
+  [SCE RUDP](protocol/17-rudp.md#order-of-the-internet-connection). Takion can borrow the
+  data path socket: senkusha leaves it open (its receive loop polls instead of closing the
+  socket) and the stream connection then takes it.
+- `Ignite.Core/Internet/InternetConnector` refreshes the PSN token (keeping a new refresh
+  token when PSN rotates it), opens the PSN session, punches the ctrl path and hands the
+  data path puncher to the session. The PSN session lives as long as the stream and is left
+  when the stream ends.
+- In the app, the home screen's "Over the internet" section lists the account's consoles
+  from PSN and plays one with `StreamController.StartOverInternet`. A spectator link is not
+  offered over the internet, and the "Remote Play in use" retry of LAN sessions is not used.
+
+Not implemented yet: UPnP mappings, IPv6 candidates, and the many-socket port guessing for
+NATs with random port allocation (such NATs on both sides need console sharing).
+
+Not yet verified against a console.
 
 ## Console sharing
 

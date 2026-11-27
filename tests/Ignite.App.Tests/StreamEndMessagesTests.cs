@@ -40,4 +40,12 @@ public sealed class StreamEndMessagesTests
         Assert.Contains("Wait a few seconds", StreamEndMessages.ForFailure(busy), StringComparison.Ordinal);
         Assert.Equal("Connection failed: boom", StreamEndMessages.ForFailure(new IOException("boom")));
     }
+
+    [Fact]
+    public void BlockedPathPointsToSharing()
+    {
+        var blocked = new RemotePlayException(RemotePlayError.NatTraversalFailed, "No console candidate answered.");
+
+        Assert.Contains("Sharing the console over a VPN", StreamEndMessages.ForFailure(blocked), StringComparison.Ordinal);
+    }
 }

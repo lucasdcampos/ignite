@@ -39,18 +39,20 @@ internal static class Program
         var overlay = new StreamOverlay(services.Settings);
         var psButton = new ButtonPulse(ControllerButtons.PS, PsButtonSeconds);
         StreamController? stream = null;
-        (IPAddress Address, StoredConsole Console)? playing = null;
+        // Starts the console being played again, to apply new settings.
+        Action? restartPlaying = null;
         var fullscreen = false;
 
-        void StartStream(IPAddress address, StoredConsole console, bool restart)
+        // start(controller, dualSense, restart) begins the connection on a fresh controller.
+        void StartStream(Action<StreamController, bool, bool> start, bool restart)
         {
             stream?.DisposeAsync().AsTask().GetAwaiter().GetResult();
             gamepad.ResetFeedback();
             haptics.SetEnabled(false);
             presenter.Clear();
             stream = new StreamController(presenter, haptics);
-            stream.Start(services.Tables, address, console, services.Settings.Current, gamepad.IsDualSense || !gamepad.Connected, restart);
-            playing = (address, console);
+            start(stream, gamepad.IsDualSense || !gamepad.Connected, restart);
+            restartPlaying = () => StartStream(start, restart: true);
             if (restart)
                 return;
             fullscreen = services.Settings.Current.Fullscreen;
@@ -65,19 +67,20 @@ internal static class Program
             presenter.Clear();
             stream = new StreamController(presenter, haptics);
             stream.Watch(session, consoleName, services.Settings.Current);
-            playing = null;
+            restartPlaying = null;
             fullscreen = services.Settings.Current.Fullscreen;
             host.SetFullscreen(fullscreen);
         };
         shell.PlayRequested += (entry, console) =>
         {
-            if (entry.Address is not null)
-                StartStream(entry.Address, console, restart: false);
+            if (entry.Address is { } address)
+                StartStream((s, dualSense, restart) => s.Start(services.Tables, address, console, services.Settings.Current, dualSense, restart), restart: false);
         };
+        shell.InternetPlayRequested += console =>
+            StartStream((s, dualSense, restart) => s.StartOverInternet(services.Internet, console, services.Settings.Current, dualSense, restart), restart: false);
         overlay.RestartRequested += () =>
         {
-            if (playing is { } current)
-                StartStream(current.Address, current.Console, restart: true);
+            restartPlaying?.Invoke();
         };
         overlay.FullscreenRequested += () => host.SetFullscreen(fullscreen = !fullscreen);
         overlay.PsButtonPressed += () => psButton.Press(ImGui.GetTime());

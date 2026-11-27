@@ -1,5 +1,6 @@
 using Ignite.Core.Account;
 using Ignite.Core.Consoles;
+using Ignite.Core.Internet;
 using Ignite.Core.Settings;
 using Ignite.Core.Storage;
 using Ignite.Core.Updates;
@@ -12,6 +13,8 @@ namespace Ignite.App;
 /// <summary>Application-wide services built at start-up.</summary>
 internal sealed class AppServices : IAsyncDisposable
 {
+    private readonly HttpClient _http = new();
+
     public AppServices(AppPaths paths, IUpdateFeed updates)
     {
         Paths = paths;
@@ -20,6 +23,7 @@ internal sealed class AppServices : IAsyncDisposable
         Consoles = new ConsoleRegistry(Paths);
         Account = new AccountStore(Paths);
         Browser = new ConsoleBrowser(Consoles);
+        Internet = new InternetConnector(_http, PsnOptions, Account, Tables);
 
         try
         {
@@ -40,6 +44,8 @@ internal sealed class AppServices : IAsyncDisposable
     public AccountStore Account { get; }
 
     public ConsoleBrowser Browser { get; }
+
+    public InternetConnector Internet { get; }
 
     public ConsoleSharing Sharing { get; } = new();
 
@@ -63,6 +69,7 @@ internal sealed class AppServices : IAsyncDisposable
     {
         Sharing.Dispose();
         Updater.Dispose();
+        _http.Dispose();
         return Browser.DisposeAsync();
     }
 }

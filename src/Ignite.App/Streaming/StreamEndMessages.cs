@@ -20,7 +20,12 @@ internal static class StreamEndMessages
             ? "The connection to your PS5 was lost. Check that it is still on and connected to the same network as this computer."
             : reason;
 
-    public static string ForFailure(Exception error) => error is RemotePlayException { Error: RemotePlayError.InUse }
-        ? "Your PS5 is busy: it is still closing the last session or another device is playing on it. Wait a few seconds and try again."
-        : $"Connection failed: {error.Message}";
+    public static string ForFailure(Exception error) => error switch
+    {
+        RemotePlayException { Error: RemotePlayError.InUse } =>
+            "Your PS5 is busy: it is still closing the last session or another device is playing on it. Wait a few seconds and try again.",
+        RemotePlayException { Error: RemotePlayError.NatTraversalFailed } =>
+            "Could not open a direct path to your PS5: the routers on both sides block it. Sharing the console over a VPN still works in this case.",
+        _ => $"Connection failed: {error.Message}",
+    };
 }

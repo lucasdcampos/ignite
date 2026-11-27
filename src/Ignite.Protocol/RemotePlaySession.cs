@@ -10,12 +10,14 @@ namespace Ignite.Protocol;
 
 /// <summary>
 /// What an internet connection gets from its PSN session: the punched ctrl path, the keys
-/// that replace registration, and a way to punch the data path once the ctrl channel is up.
+/// that replace registration, a way to punch the data path once the ctrl channel is up, and
+/// the signaling itself, which the session disposes last (leaving the PSN session).
 /// </summary>
 public sealed record InternetPaths(
     PunchedPath Ctrl,
     PsnRegistrationKeys Keys,
-    Func<CancellationToken, Task<PunchedPath>> PunchDataAsync);
+    Func<CancellationToken, Task<PunchedPath>> PunchDataAsync,
+    IAsyncDisposable? Signaling = null);
 
 /// <summary>
 /// Runs the complete connection sequence to a registered, awake console:
@@ -27,13 +29,15 @@ public sealed class RemotePlaySession : IAsyncDisposable
     private static readonly TimeSpan SwitchTimeout = TimeSpan.FromSeconds(5);
 
     private readonly RpCipher _cipher;
+    private readonly IAsyncDisposable? _signaling;
 
-    private RemotePlaySession(CtrlChannel ctrl, StreamConnection stream, RpCipher cipher, NetworkProbe network)
+    private RemotePlaySession(CtrlChannel ctrl, StreamConnection stream, RpCipher cipher, NetworkProbe network, IAsyncDisposable? signaling = null)
     {
         Ctrl = ctrl;
         Stream = stream;
         _cipher = cipher;
         Network = network;
+        _signaling = signaling;
     }
 
     public CtrlChannel Ctrl { get; }
@@ -117,7 +121,7 @@ public sealed class RemotePlaySession : IAsyncDisposable
                 var network = await ProbeNetworkAsync(() => Senkusha.RunAsync(data.Socket, cancellationToken));
                 await ctrl.SwitchToStreamConnectionAsync(SwitchTimeout, cancellationToken);
                 var stream = await StreamConnection.ConnectAsync(data.Socket, options, cipher, secrets, sessionId, network, sink, cancellationToken);
-                return new RemotePlaySession(ctrl, stream, cipher, network);
+                return new RemotePlaySession(ctrl, stream, cipher, network, paths.Signaling);
             }
             catch
             {
@@ -141,6 +145,8 @@ public sealed class RemotePlaySession : IAsyncDisposable
         await Stream.DisposeAsync();
         await Ctrl.DisposeAsync();
         _cipher.Dispose();
+        if (_signaling is not null)
+            await _signaling.DisposeAsync();
     }
 
     private static async Task<NetworkProbe> ProbeNetworkAsync(Func<Task<NetworkProbe>> probe)

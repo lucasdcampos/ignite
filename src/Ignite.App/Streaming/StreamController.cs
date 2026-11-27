@@ -5,6 +5,7 @@ using System.Threading.Channels;
 using Ignite.App.Audio;
 using Ignite.App.Video;
 using Ignite.Core.Consoles;
+using Ignite.Core.Internet;
 using Ignite.Core.Settings;
 using Ignite.Media;
 using Ignite.Protocol;
@@ -13,6 +14,8 @@ using Ignite.Protocol.Crypto;
 using Ignite.Protocol.Input;
 using Ignite.Protocol.Session;
 using Ignite.Protocol.Stream;
+using Ignite.Psn;
+using Ignite.Psn.RemotePlay;
 using Ignite.Relay;
 
 namespace Ignite.App.Streaming;
@@ -95,13 +98,36 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
     /// <param name="restart">The previous stream was ended to apply new settings.</param>
     public void Start(RpCryptTables tables, IPAddress address, StoredConsole console, AppSettings settings, bool dualSense, bool restart = false)
     {
+        var options = Prepare(settings, dualSense, restart ? "Applying the new settings..." : $"Connecting to {console.Nickname}...");
+        _ = Task.Run(() => ConnectAsync(
+            token => ConnectRetry.WhileInUseAsync(
+                retryToken => RemotePlaySession.ConnectAsync(tables, address, console.ToCredentials(), options, this, RequestPasscodeAsync, retryToken),
+                InUseTimeout,
+                InUseRetryInterval,
+                () => Message = "Waiting for your PS5 to become available...",
+                token),
+            options,
+            address));
+    }
+
+    /// <summary>Connects to a console on another network through PSN (docs/architecture.md#internet-connection).</summary>
+    public void StartOverInternet(InternetConnector connector, PsnConsole console, AppSettings settings, bool dualSense, bool restart = false)
+    {
+        var options = Prepare(settings, dualSense, restart ? "Applying the new settings..." : $"Connecting to {console.Name} over the internet...");
+        _ = Task.Run(() => ConnectAsync(
+            token => connector.ConnectAsync(console, options, this, RequestPasscodeAsync, step => Message = step, token),
+            options,
+            spectatorHost: null));
+    }
+
+    private StreamOptions Prepare(AppSettings settings, bool dualSense, string message)
+    {
         State = StreamState.Connecting;
-        Message = restart ? "Applying the new settings..." : $"Connecting to {console.Nickname}...";
+        Message = message;
         StartedWith = settings;
         _codec = settings.Quality.Codec == VideoCodec.H264 ? VideoCodecKind.H264 : VideoCodecKind.Hevc;
         _hardwareDecoding = settings.HardwareDecoding && VideoDecoder.SupportsHardware(_codec);
-        var options = settings.Quality.ToStreamOptions(dualSense, settings.MaxReportedPacketLoss);
-        _ = Task.Run(() => ConnectAsync(tables, address, console, options));
+        return settings.Quality.ToStreamOptions(dualSense, settings.MaxReportedPacketLoss);
     }
 
     /// <summary>Shows a friend's session of the shared console, without taking part in it.</summary>
@@ -251,27 +277,24 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
             Message = StreamEndMessages.ForDisconnect(reason);
     }
 
-    private async Task ConnectAsync(RpCryptTables tables, IPAddress address, StoredConsole console, StreamOptions options)
+    /// <param name="spectatorHost">Where a sharing computer may listen for this stream; none over the internet.</param>
+    private async Task ConnectAsync(Func<CancellationToken, Task<RemotePlaySession>> connect, StreamOptions options, IPAddress? spectatorHost)
     {
         try
         {
-            _session = await ConnectRetry.WhileInUseAsync(
-                token => RemotePlaySession.ConnectAsync(tables, address, console.ToCredentials(), options, this, RequestPasscodeAsync, token),
-                InUseTimeout,
-                InUseRetryInterval,
-                () => Message = "Waiting for your PS5 to become available...",
-                _stop.Token);
+            _session = await connect(_stop.Token);
             State = StreamState.Streaming;
             Message = null;
             var stream = _session.Stream;
-            _spectators = SpectatorLink.Start(new IPEndPoint(address, SpectatorLink.Port), options.Codec, stream.ExportConsoleKey(), stream.RequestKeyFrameAsync);
+            if (spectatorHost is not null)
+                _spectators = SpectatorLink.Start(new IPEndPoint(spectatorHost, SpectatorLink.Port), options.Codec, stream.ExportConsoleKey(), stream.RequestKeyFrameAsync);
             var reason = await _session.WaitForEndAsync();
             Message ??= StreamEndMessages.ForEnd(reason);
         }
         catch (OperationCanceledException)
         {
         }
-        catch (Exception e) when (e is RemotePlayException or IOException or System.Net.Sockets.SocketException or InvalidOperationException or System.Security.Cryptography.CryptographicException)
+        catch (Exception e) when (e is RemotePlayException or PsnException or HttpRequestException or IOException or System.Net.Sockets.SocketException or InvalidOperationException or System.Security.Cryptography.CryptographicException)
         {
             Message = StreamEndMessages.ForFailure(e);
         }

@@ -36,6 +36,31 @@ public sealed class AccountStore
 
     public string? OnlineName => _account?.OnlineName;
 
+    /// <summary>The PSN refresh token from the last sign-in, needed by internet connections.</summary>
+    public string? RefreshToken
+    {
+        get
+        {
+            if (_account?.RefreshToken is not { } stored)
+                return null;
+            try
+            {
+                return System.Text.Encoding.UTF8.GetString(SecretProtector.Unprotect(stored));
+            }
+            catch (Exception e) when (e is FormatException or System.Security.Cryptography.CryptographicException)
+            {
+                return null;
+            }
+        }
+    }
+
+    /// <summary>Keeps the refresh token PSN handed out with the last token refresh.</summary>
+    public void ReplaceRefreshToken(string refreshToken)
+    {
+        if (AccountId is { } accountId)
+            Save(accountId, OnlineName, refreshToken);
+    }
+
     public void Save(PsnAccountId accountId, string? onlineName = null, string? refreshToken = null)
     {
         var protectedToken = refreshToken is null ? null : SecretProtector.Protect(System.Text.Encoding.UTF8.GetBytes(refreshToken));

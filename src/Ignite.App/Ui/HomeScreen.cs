@@ -4,6 +4,7 @@ using Hexa.NET.ImGui;
 using Ignite.Core.Consoles;
 using Ignite.Core.Updates;
 using Ignite.Protocol.Discovery;
+using Ignite.Psn.RemotePlay;
 using Ignite.Relay;
 
 namespace Ignite.App.Ui;
@@ -15,12 +16,15 @@ internal sealed class HomeScreen
     private readonly ForgetConsoleDialog _forget;
     private readonly WakeAndPlay _wake = new();
     private readonly BackgroundJob _wakeJob = new();
+    private readonly InternetPanel _internet;
     private string? _notice;
 
     public HomeScreen(AppServices services, ForgetConsoleDialog forget)
     {
         _services = services;
         _forget = forget;
+        _internet = new InternetPanel(services.Internet);
+        _internet.PlayRequested += console => InternetPlayRequested?.Invoke(console);
     }
 
     public event Action<ConsoleEntry, StoredConsole>? PlayRequested;
@@ -29,6 +33,9 @@ internal sealed class HomeScreen
 
     /// <summary>The user wants to watch a friend's stream of the shared console.</summary>
     public event Action<IRelayedSession, string>? WatchRequested;
+
+    /// <summary>The user wants to play a console on another network through PSN.</summary>
+    public event Action<PsnConsole>? InternetPlayRequested;
 
     public void ShowNotice(string message) => _notice = message;
 
@@ -51,6 +58,7 @@ internal sealed class HomeScreen
         else
             DrawGrid(paired);
 
+        _internet.Draw();
         _forget.Draw();
         Widgets.Space(40);
         Widgets.EndColumn();

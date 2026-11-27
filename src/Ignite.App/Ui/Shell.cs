@@ -2,6 +2,7 @@ using System.Numerics;
 using Hexa.NET.ImGui;
 using Ignite.App.Streaming;
 using Ignite.Core.Consoles;
+using Ignite.Psn.RemotePlay;
 using Ignite.Relay;
 
 namespace Ignite.App.Ui;
@@ -41,6 +42,7 @@ internal sealed class Shell : IDisposable
         _home.PlayRequested += (entry, console) => PlayRequested?.Invoke(entry, console);
         _home.PairRequested += OpenPairing;
         _home.WatchRequested += (session, name) => WatchRequested?.Invoke(session, name);
+        _home.InternetPlayRequested += console => InternetPlayRequested?.Invoke(console);
         _settings.BackRequested += () => Page = Page.Home;
         _settings.PairRequested += OpenPairing;
         _settings.SetupRequested += () =>
@@ -55,6 +57,8 @@ internal sealed class Shell : IDisposable
     public event Action<ConsoleEntry, StoredConsole>? PlayRequested;
 
     public event Action<IRelayedSession, string>? WatchRequested;
+
+    public event Action<PsnConsole>? InternetPlayRequested;
 
     public Page Page { get; private set; }
 
