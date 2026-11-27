@@ -30,6 +30,29 @@ public class RegistrationTests
     }
 
     [Fact]
+    public void BuildPsnPayload_MatchesReference()
+    {
+        var keys = new PsnRegistrationKeys(Sequence(16, i => 0x10 + i), Sequence(16, i => 0x20 + i), Sequence(16, i => 0x30 + i));
+        var account = PsnAccountId.FromBase64("AAECAwQFBgc=");
+
+        var (payload, cipher) = RegistrationMessages.BuildPsnPayload(TestTables.Value, Sequence(16, i => i), account, keys);
+        cipher.Dispose();
+
+        Assert.Equal(Hex("4968118c2abea1ae"), payload[0xC7..0xCF]);
+        Assert.Equal(Hex("831c4a9e0cd72c45"), payload[0x191..0x199]);
+        Assert.Equal(
+            Hex("aa338094bed30abd18c50d8d1c3c977830ff2989409a48c661ea1546be22f65d2792ba66afd24e0fe5572f3b11817077f6b360df659e48d4eb37f7f953fcd619a5b774ce161878a25cac2d6e53ef4aecac5b1882ef8db75d7374d90ed364301dfd5f8962ecc1ffb602b54e"),
+            payload[0x1E0..]);
+    }
+
+    [Fact]
+    public void RequestHead_UsesGivenHost()
+    {
+        Assert.Contains("HOST: 192.168.1.20\r\n", RegistrationMessages.RequestHead(100, "192.168.1.20"), StringComparison.Ordinal);
+        Assert.Contains("HOST: 10.0.2.15\r\n", RegistrationMessages.RequestHead(100), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ParseResponseBody_ReadsCredentials()
     {
         var body = Encoding.ASCII.GetBytes(

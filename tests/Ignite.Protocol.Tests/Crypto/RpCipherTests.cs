@@ -13,6 +13,11 @@ public class RpCipherTests
     private static readonly byte[] Morning = Sequence(16, i => (i * 13) + 3);
     private static readonly byte[] Plaintext = Sequence(40, i => i);
 
+    private static readonly PsnRegistrationKeys PsnKeys = new(
+        Data1: Sequence(16, i => 0x10 + i),
+        Data2: Sequence(16, i => 0x20 + i),
+        CustomData1: Sequence(16, i => 0x30 + i));
+
     [Fact]
     public void ForRegistration_DerivesBright()
     {
@@ -61,6 +66,26 @@ public class RpCipherTests
         Assert.Equal(Hex("40929921febbd5e5d2ccbb8b26a48d04"), cipher.Bright.ToArray());
         Assert.Equal(Hex("d468609e35f319480b11a323f9f1c287"), cipher.Ambassador.ToArray());
         Assert.Equal(Hex("7bf7d37c0bc4d6ebb291e1a20d821666bd46780ac459d85326d749f6255e8c917329a7074fe56179"), cipher.Encrypt(3, Plaintext));
+    }
+
+    [Theory]
+    [InlineData(1, "526d0e33bf114990b8927f609768dc86")]
+    [InlineData(0, "ae0b10887a73f8e15d24c03a42092160")]
+    [InlineData(31, "9d504b51b4b85398ecbd8911338b0f1f")]
+    public void ForPsnRegistration_DerivesBrightFromSessionKeys(int keyOffset, string bright)
+    {
+        using var cipher = RpCipher.ForPsnRegistration(TestTables.Value, Sequence(16, i => i), keyOffset, PsnKeys);
+
+        Assert.Equal(Hex(bright), cipher.Bright.ToArray());
+    }
+
+    [Theory]
+    [InlineData(8, "831c4a9e0cd72c454968118c2abea1ae")]
+    [InlineData(0, "527a0791d2fc84205f66d9b753b73b6f")]
+    [InlineData(31, "53c757e9f599bfffc1b37ebcba915701")]
+    public void PsnAeropause_ObfuscatesAmbassador(int keyOffset, string aeropause)
+    {
+        Assert.Equal(Hex(aeropause), RpCipher.PsnAeropause(TestTables.Value, Sequence(16, i => i), keyOffset));
     }
 
     [Fact]

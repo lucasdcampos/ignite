@@ -47,6 +47,30 @@ public sealed class RpCipher : IDisposable
         return new RpCipher(bright, ambassador, tables.HmacKey);
     }
 
+    /// <summary>
+    /// Registration cipher of an internet connection: the PIN is replaced by keys handed out
+    /// by the PSN session (docs/protocol/03-rpcrypt.md#registration-keys-ps5-over-psn).
+    /// </summary>
+    public static RpCipher ForPsnRegistration(RpCryptTables tables, ReadOnlySpan<byte> ambassador, int keyOffset, PsnRegistrationKeys keys)
+    {
+        RequireKeySize(ambassador, nameof(ambassador));
+        ArgumentOutOfRangeException.ThrowIfNegative(keyOffset);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(keyOffset, TableStride);
+        RequireKeySize(keys.Data1, nameof(keys));
+        RequireKeySize(keys.Data2, nameof(keys));
+        RequireKeySize(keys.CustomData1, nameof(keys));
+
+        byte[] mask;
+        using (var keyCipher = new RpCipher(keys.Data1, keys.Data2, tables.HmacKey))
+            mask = keyCipher.Encrypt(0, keys.CustomData1);
+
+        Span<byte> bright = stackalloc byte[KeySize];
+        for (var i = 0; i < KeySize; i++)
+            bright[i] = (byte)(tables.RegistKeys0[(i * TableStride) + keyOffset] ^ mask[i]);
+
+        return new RpCipher(bright, ambassador, tables.HmacKey);
+    }
+
     public static RpCipher ForSession(RpCryptTables tables, ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> morning)
     {
         RequireKeySize(nonce, nameof(nonce));
@@ -75,6 +99,18 @@ public sealed class RpCipher : IDisposable
         var aeropause = new byte[KeySize];
         for (var i = 0; i < KeySize; i++)
             aeropause[i] = (byte)((ambassador[i] ^ tables.RegistKeys1[(i * TableStride) + keyOffset]) + 0xD3 + i);
+        return aeropause;
+    }
+
+    public static byte[] PsnAeropause(RpCryptTables tables, ReadOnlySpan<byte> ambassador, int keyOffset)
+    {
+        RequireKeySize(ambassador, nameof(ambassador));
+        ArgumentOutOfRangeException.ThrowIfNegative(keyOffset);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(keyOffset, TableStride);
+
+        var aeropause = new byte[KeySize];
+        for (var i = 0; i < KeySize; i++)
+            aeropause[i] = (byte)((byte)(ambassador[i] - i + 0x2B) ^ tables.RegistKeys1[(i * TableStride) + keyOffset]);
         return aeropause;
     }
 

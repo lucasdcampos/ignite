@@ -14,13 +14,44 @@ public static class RegistrationMessages
     private const int Key0OffsetPosition = 0x18D;
     private const int AeropauseHighPosition = 0xC7;
     private const int AeropauseLowPosition = 0x191;
+    private const string DefaultHost = "10.0.2.15";
 
     /// <summary>Builds the binary registration payload and the cipher that protects the exchange.</summary>
     public static (byte[] Payload, RpCipher Cipher) BuildPayload(
         RpCryptTables tables,
-        ReadOnlySpan<byte> ambassador,
+        byte[] ambassador,
         PsnAccountId accountId,
-        uint pin)
+        uint pin) =>
+        BuildPayload(
+            accountId,
+            key0Offset => RpCipher.ForRegistration(tables, ambassador, key0Offset, pin),
+            key1Offset => RpCipher.Aeropause(tables, ambassador, key1Offset));
+
+    /// <summary>Registration payload of an internet connection (docs/protocol/04-registration.md#registration-over-psn).</summary>
+    public static (byte[] Payload, RpCipher Cipher) BuildPsnPayload(
+        RpCryptTables tables,
+        byte[] ambassador,
+        PsnAccountId accountId,
+        PsnRegistrationKeys keys) =>
+        BuildPayload(
+            accountId,
+            key0Offset => RpCipher.ForPsnRegistration(tables, ambassador, key0Offset, keys),
+            key1Offset => RpCipher.PsnAeropause(tables, ambassador, key1Offset));
+
+    /// <param name="host">The <c>HOST</c> value: any address on a LAN, the client's LAN address over PSN.</param>
+    public static string RequestHead(int payloadLength, string host = DefaultHost) =>
+        "POST /sie/ps5/rp/sess/rgst HTTP/1.1\r\n HTTP/1.1\r\n"
+        + $"HOST: {host}\r\n"
+        + "User-Agent: remoteplay Windows\r\n"
+        + "Connection: close\r\n"
+        + $"Content-Length: {payloadLength.ToString(CultureInfo.InvariantCulture)}\r\n"
+        + "RP-Version: 1.0\r\n"
+        + "\r\n";
+
+    private static (byte[] Payload, RpCipher Cipher) BuildPayload(
+        PsnAccountId accountId,
+        Func<int, RpCipher> createCipher,
+        Func<int, byte[]> createAeropause)
     {
         var inner = Encoding.ASCII.GetBytes(
             $"Client-Type: {ClientType}\r\nNp-AccountId: {accountId.ToBase64()}\r\n");
@@ -31,23 +62,14 @@ public static class RegistrationMessages
         var key0Offset = payload[Key0OffsetPosition] & 0x1F;
         var key1Offset = payload[0] >> 3;
 
-        var cipher = RpCipher.ForRegistration(tables, ambassador, key0Offset, pin);
-        var aeropause = RpCipher.Aeropause(tables, ambassador, key1Offset);
+        var cipher = createCipher(key0Offset);
+        var aeropause = createAeropause(key1Offset);
         aeropause.AsSpan(8, 8).CopyTo(payload.AsSpan(AeropauseHighPosition));
         aeropause.AsSpan(0, 8).CopyTo(payload.AsSpan(AeropauseLowPosition));
 
         cipher.Encrypt(0, inner).CopyTo(payload.AsSpan(InnerHeaderOffset));
         return (payload, cipher);
     }
-
-    public static string RequestHead(int payloadLength) =>
-        "POST /sie/ps5/rp/sess/rgst HTTP/1.1\r\n HTTP/1.1\r\n"
-        + "HOST: 10.0.2.15\r\n"
-        + "User-Agent: remoteplay Windows\r\n"
-        + "Connection: close\r\n"
-        + $"Content-Length: {payloadLength.ToString(CultureInfo.InvariantCulture)}\r\n"
-        + "RP-Version: 1.0\r\n"
-        + "\r\n";
 
     public static RegisteredConsole ParseResponseBody(ReadOnlySpan<byte> decryptedBody)
     {
