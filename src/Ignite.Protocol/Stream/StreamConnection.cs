@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using Google.Protobuf;
 using Ignite.Protocol.Av;
 using Ignite.Protocol.Crypto;
@@ -58,7 +59,7 @@ public sealed class StreamConnection : ITakionHandler, IVideoReceiverSink, IAudi
 
     public VideoStreamProfile? CurrentVideoProfile => _video?.CurrentProfile;
 
-    public static async Task<StreamConnection> ConnectAsync(
+    public static Task<StreamConnection> ConnectAsync(
         IPEndPoint console,
         StreamOptions options,
         RpCipher sessionCipher,
@@ -66,12 +67,39 @@ public sealed class StreamConnection : ITakionHandler, IVideoReceiverSink, IAudi
         string sessionId,
         NetworkProbe network,
         IStreamSink sink,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        ConnectAsync(
+            handler => TakionConnection.ConnectAsync(console, handler, dontFragment: false, cancellationToken),
+            options, sessionCipher, secrets, sessionId, network, sink, cancellationToken);
+
+    /// <summary>Streams over the punched data path of an internet connection; the connection takes the socket.</summary>
+    public static Task<StreamConnection> ConnectAsync(
+        Socket dataPath,
+        StreamOptions options,
+        RpCipher sessionCipher,
+        SessionSecrets secrets,
+        string sessionId,
+        NetworkProbe network,
+        IStreamSink sink,
+        CancellationToken cancellationToken = default) =>
+        ConnectAsync(
+            handler => TakionConnection.ConnectAsync(dataPath, ownsSocket: true, handler, dontFragment: false, encrypted: true, cancellationToken),
+            options, sessionCipher, secrets, sessionId, network, sink, cancellationToken);
+
+    private static async Task<StreamConnection> ConnectAsync(
+        Func<ITakionHandler, Task<TakionConnection>> connect,
+        StreamOptions options,
+        RpCipher sessionCipher,
+        SessionSecrets secrets,
+        string sessionId,
+        NetworkProbe network,
+        IStreamSink sink,
+        CancellationToken cancellationToken)
     {
         var connection = new StreamConnection(sink, options, secrets);
         try
         {
-            await connection.StartAsync(console, sessionCipher, sessionId, network, cancellationToken);
+            await connection.StartAsync(connect, sessionCipher, sessionId, network, cancellationToken);
             return connection;
         }
         catch
@@ -104,7 +132,7 @@ public sealed class StreamConnection : ITakionHandler, IVideoReceiverSink, IAudi
                     DisconnectPayload = new DisconnectPayload { Reason = "Client Disconnecting" },
                 }, CancellationToken.None);
             }
-            catch (Exception e) when (e is System.Net.Sockets.SocketException or ObjectDisposedException)
+            catch (Exception e) when (e is SocketException or ObjectDisposedException)
             {
             }
         }
@@ -200,9 +228,9 @@ public sealed class StreamConnection : ITakionHandler, IVideoReceiverSink, IAudi
         _ => null,
     };
 
-    private async Task StartAsync(IPEndPoint console, RpCipher sessionCipher, string sessionId, NetworkProbe network, CancellationToken cancellationToken)
+    private async Task StartAsync(Func<ITakionHandler, Task<TakionConnection>> connect, RpCipher sessionCipher, string sessionId, NetworkProbe network, CancellationToken cancellationToken)
     {
-        _takion = await TakionConnection.ConnectAsync(console, this, dontFragment: false, cancellationToken);
+        _takion = await connect(this);
 
         var big = new TakionMessage
         {

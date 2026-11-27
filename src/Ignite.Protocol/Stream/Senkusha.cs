@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using Google.Protobuf;
 using Ignite.Protocol.Stream.Messages;
@@ -35,10 +36,17 @@ public sealed class Senkusha : ITakionHandler
     {
     }
 
-    public static async Task<NetworkProbe> RunAsync(IPEndPoint console, CancellationToken cancellationToken = default)
+    public static Task<NetworkProbe> RunAsync(IPEndPoint console, CancellationToken cancellationToken = default) =>
+        RunAsync(probe => TakionConnection.ConnectAsync(console, probe, dontFragment: true, encrypted: false, cancellationToken), cancellationToken);
+
+    /// <summary>Probes over the punched data path of an internet connection, leaving the socket open for the stream.</summary>
+    public static Task<NetworkProbe> RunAsync(Socket dataPath, CancellationToken cancellationToken = default) =>
+        RunAsync(probe => TakionConnection.ConnectAsync(dataPath, ownsSocket: false, probe, dontFragment: true, encrypted: false, cancellationToken), cancellationToken);
+
+    private static async Task<NetworkProbe> RunAsync(Func<Senkusha, Task<TakionConnection>> connect, CancellationToken cancellationToken)
     {
         var probe = new Senkusha();
-        await using var takion = await TakionConnection.ConnectAsync(console, probe, dontFragment: true, encrypted: false, cancellationToken);
+        await using var takion = await connect(probe);
 
         await takion.SendMessageAsync(TakionDataType.Protobuf, new TakionMessage
         {

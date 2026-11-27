@@ -1,10 +1,21 @@
 using System.Net;
 using Ignite.Protocol.Crypto;
+using Ignite.Protocol.Punch;
 using Ignite.Protocol.Registration;
+using Ignite.Protocol.Rudp;
 using Ignite.Protocol.Session;
 using Ignite.Protocol.Stream;
 
 namespace Ignite.Protocol;
+
+/// <summary>
+/// What an internet connection gets from its PSN session: the punched ctrl path, the keys
+/// that replace registration, and a way to punch the data path once the ctrl channel is up.
+/// </summary>
+public sealed record InternetPaths(
+    PunchedPath Ctrl,
+    PsnRegistrationKeys Keys,
+    Func<CancellationToken, Task<PunchedPath>> PunchDataAsync);
 
 /// <summary>
 /// Runs the complete connection sequence to a registered, awake console:
@@ -13,6 +24,7 @@ namespace Ignite.Protocol;
 public sealed class RemotePlaySession : IAsyncDisposable
 {
     private static readonly TimeSpan SessionIdTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan SwitchTimeout = TimeSpan.FromSeconds(5);
 
     private readonly RpCipher _cipher;
 
@@ -57,7 +69,7 @@ public sealed class RemotePlaySession : IAsyncDisposable
             var sessionId = await ctrl.WaitForSessionIdAsync(passcodeProvider, SessionIdTimeout, cancellationToken);
             await ctrl.EnableFeaturesAsync(options.DualSense, cancellationToken);
 
-            var network = await ProbeNetworkAsync(console, cancellationToken);
+            var network = await ProbeNetworkAsync(() => Senkusha.RunAsync(new IPEndPoint(console, Senkusha.DefaultPort), cancellationToken));
             var stream = await StreamConnection.ConnectAsync(
                 new IPEndPoint(console, StreamConnection.DefaultPort), options, cipher, secrets, sessionId, network, sink, cancellationToken);
             return new RemotePlaySession(ctrl, stream, cipher, network);
@@ -71,6 +83,59 @@ public sealed class RemotePlaySession : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Runs the connection sequence of an internet connection over the punched paths
+    /// (docs/protocol/17-rudp.md#order-of-the-internet-connection). The session takes the
+    /// paths' sockets.
+    /// </summary>
+    public static async Task<RemotePlaySession> ConnectOverInternetAsync(
+        RpCryptTables tables,
+        PsnAccountId accountId,
+        InternetPaths paths,
+        StreamOptions options,
+        IStreamSink sink,
+        LoginPasscodeProvider? passcodeProvider = null,
+        CancellationToken cancellationToken = default)
+    {
+        var rudp = new RudpChannel(paths.Ctrl.Socket);
+        CtrlChannel? ctrl = null;
+        RpCipher? cipher = null;
+        try
+        {
+            var credentials = await new RegistrationClient(tables).RegisterOverPsnAsync(rudp, accountId, paths.Keys, paths.Ctrl.LocalAddress, cancellationToken);
+            var nonce = await SessionRequest.RequestNonceAsync(rudp, paths.Ctrl.Console, credentials.RegistKey, cancellationToken);
+            cipher = RpCipher.ForSession(tables, nonce, credentials.RpKey);
+            var secrets = SessionSecrets.Generate();
+
+            ctrl = await CtrlChannel.ConnectOverRudpAsync(rudp, paths.Ctrl.Console, credentials.RegistKey, cipher, secrets, options.Codec, cancellationToken);
+            var sessionId = await ctrl.WaitForSessionIdAsync(passcodeProvider, SessionIdTimeout, cancellationToken);
+            await ctrl.EnableFeaturesAsync(options.DualSense, cancellationToken);
+
+            var data = await paths.PunchDataAsync(cancellationToken);
+            try
+            {
+                var network = await ProbeNetworkAsync(() => Senkusha.RunAsync(data.Socket, cancellationToken));
+                await ctrl.SwitchToStreamConnectionAsync(SwitchTimeout, cancellationToken);
+                var stream = await StreamConnection.ConnectAsync(data.Socket, options, cipher, secrets, sessionId, network, sink, cancellationToken);
+                return new RemotePlaySession(ctrl, stream, cipher, network);
+            }
+            catch
+            {
+                data.Socket.Dispose();
+                throw;
+            }
+        }
+        catch
+        {
+            if (ctrl is not null)
+                await ctrl.DisposeAsync();
+            else
+                await rudp.DisposeAsync();
+            cipher?.Dispose();
+            throw;
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         await Stream.DisposeAsync();
@@ -78,11 +143,11 @@ public sealed class RemotePlaySession : IAsyncDisposable
         _cipher.Dispose();
     }
 
-    private static async Task<NetworkProbe> ProbeNetworkAsync(IPAddress console, CancellationToken cancellationToken)
+    private static async Task<NetworkProbe> ProbeNetworkAsync(Func<Task<NetworkProbe>> probe)
     {
         try
         {
-            return await Senkusha.RunAsync(new IPEndPoint(console, Senkusha.DefaultPort), cancellationToken);
+            return await probe();
         }
         catch (RemotePlayException)
         {

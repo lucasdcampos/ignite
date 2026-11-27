@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Ignite.Protocol.Crypto;
 using Ignite.Protocol.Http;
+using Ignite.Protocol.Rudp;
 
 namespace Ignite.Protocol.Session;
 
@@ -14,7 +15,10 @@ namespace Ignite.Protocol.Session;
 /// </summary>
 public delegate Task<string?> LoginPasscodeProvider(bool previousAttemptFailed, CancellationToken cancellationToken);
 
-/// <summary>The long-lived ctrl TCP connection (docs/protocol/06-ctrl.md).</summary>
+/// <summary>
+/// The long-lived ctrl channel (docs/protocol/06-ctrl.md): a TCP connection on a LAN, SCE
+/// RUDP on the punched ctrl path of an internet connection (docs/protocol/17-rudp.md).
+/// </summary>
 public sealed class CtrlChannel : IAsyncDisposable
 {
     public const int DefaultPort = 9295;
@@ -24,25 +28,32 @@ public sealed class CtrlChannel : IAsyncDisposable
     private const byte SessionIdMarker = 0x4A;
     private const int MinSessionIdLength = 24;
     private const int MaxSessionIdLength = 78;
+    private const ushort SwitchMessageType = 0x000D;
+    private const int SwitchPayloadSize = 16;
     private static readonly TimeSpan ResponseTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan KeepAliveInterval = TimeSpan.FromMilliseconds(4950);
     private static readonly byte[] OsType = "Win10.0.0\0"u8.ToArray();
 
-    private readonly RpHttpConnection _connection;
+    private readonly ICtrlTransport _transport;
     private readonly RpCipher _cipher;
+    private readonly bool _overInternet;
     private readonly SemaphoreSlim _sendLock = new(1, 1);
     private readonly TaskCompletionSource<string> _sessionId = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _switched = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly CancellationTokenSource _stop = new();
     private ulong _localCounter;
     private ulong _remoteCounter;
     private Task? _readLoop;
+    private Task? _keepAlive;
     private LoginPasscodeProvider? _passcodeProvider;
 
-    private CtrlChannel(RpHttpConnection connection, RpCipher cipher, ulong localCounter)
+    private CtrlChannel(ICtrlTransport transport, RpCipher cipher, ulong localCounter, bool overInternet)
     {
-        _connection = connection;
+        _transport = transport;
         _cipher = cipher;
         _localCounter = localCounter;
+        _overInternet = overInternet;
     }
 
     /// <summary>Console type from RP-Server-Type: 0 PS4, 1 PS4 Pro, 2 PS5.</summary>
@@ -77,7 +88,7 @@ public sealed class CtrlChannel : IAsyncDisposable
                 if (response.StatusCode != 200)
                     throw RemotePlayException.FromApplicationReason(response.ApplicationReason, "Ctrl connection");
 
-                var channel = new CtrlChannel(connection, sessionCipher, localCounter);
+                var channel = new CtrlChannel(new TcpCtrlTransport(connection), sessionCipher, localCounter, overInternet: false);
                 channel.ApplyResponse(response);
                 return channel;
             }
@@ -90,6 +101,51 @@ public sealed class CtrlChannel : IAsyncDisposable
                 await connection.DisposeAsync();
                 throw;
             }
+        }
+    }
+
+    /// <summary>
+    /// Opens the ctrl channel of an internet connection over <paramref name="rudp"/>, which it
+    /// then owns; <paramref name="console"/> is the selected ctrl candidate.
+    /// </summary>
+    public static async Task<CtrlChannel> ConnectOverRudpAsync(
+        RudpChannel rudp,
+        IPEndPoint console,
+        ReadOnlyMemory<byte> registKey,
+        RpCipher sessionCipher,
+        SessionSecrets secrets,
+        VideoCodec codec,
+        CancellationToken cancellationToken = default)
+    {
+        var (request, localCounter) = BuildRequest(console, registKey.Span, sessionCipher, secrets, codec);
+        var (response, remainder) = RpHttpResponse.ParseWhole(await rudp.ExchangeAsync(Encoding.ASCII.GetBytes(request), keepOpen: true, cancellationToken));
+        if (response.StatusCode != 200)
+            throw RemotePlayException.FromApplicationReason(response.ApplicationReason, "Ctrl connection");
+
+        // Over RUDP the PS5 expects the first ctrl message one counter later than over TCP.
+        var channel = new CtrlChannel(new RudpCtrlTransport(rudp, remainder), sessionCipher, localCounter + 1, overInternet: true);
+        channel.ApplyResponse(response);
+        return channel;
+    }
+
+    /// <summary>
+    /// Asks the console to start the stream connection on the data path of an internet
+    /// connection, and waits for its acknowledgement (docs/protocol/17-rudp.md#switch-to-the-stream-connection).
+    /// </summary>
+    public async Task SwitchToStreamConnectionAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
+    {
+        var message = new byte[HeaderSize + SwitchPayloadSize];
+        BinaryPrimitives.WriteUInt32BigEndian(message, SwitchPayloadSize);
+        BinaryPrimitives.WriteUInt16BigEndian(message.AsSpan(4), SwitchMessageType);
+        RandomNumberGenerator.Fill(message.AsSpan(HeaderSize));
+        await SendRawAsync(message, cancellationToken);
+        try
+        {
+            await _switched.Task.WaitAsync(timeout, cancellationToken);
+        }
+        catch (TimeoutException)
+        {
+            throw new RemotePlayException(RemotePlayError.InvalidResponse, "The console did not acknowledge the switch to the stream connection.");
         }
     }
 
@@ -148,12 +204,14 @@ public sealed class CtrlChannel : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _stop.CancelAsync();
-        await _connection.DisposeAsync();
-        if (_readLoop is not null)
+        await _transport.DisposeAsync();
+        foreach (var task in new[] { _readLoop, _keepAlive })
         {
+            if (task is null)
+                continue;
             try
             {
-                await _readLoop;
+                await task;
             }
             catch (Exception e) when (e is OperationCanceledException or IOException or ObjectDisposedException)
             {
@@ -231,19 +289,15 @@ public sealed class CtrlChannel : IAsyncDisposable
     {
         try
         {
-            var stream = _connection.Stream;
-            var buffer = new List<byte>(_connection.TakePending());
-            var chunk = new byte[4096];
-
+            var buffer = new List<byte>();
             while (!cancellationToken.IsCancellationRequested)
             {
+                var received = await _transport.ReceiveAsync(cancellationToken);
+                if (received.IsEmpty)
+                    break;
+                buffer.AddRange(received.Span);
                 while (TryTakeMessage(buffer, out var type, out var payload))
                     await HandleMessageAsync(type, payload, cancellationToken);
-
-                var read = await stream.ReadAsync(chunk, cancellationToken);
-                if (read == 0)
-                    break;
-                buffer.AddRange(chunk.AsSpan(0, read));
             }
 
             _closed.TrySetResult();
@@ -291,6 +345,11 @@ public sealed class CtrlChannel : IAsyncDisposable
                 break;
             case CtrlMessageType.HeartbeatRequest:
                 await SendAsync(CtrlMessageType.HeartbeatReply, ReadOnlyMemory<byte>.Empty, cancellationToken);
+                if (_overInternet)
+                    _keepAlive ??= Task.Run(() => KeepAliveAsync(cancellationToken), CancellationToken.None);
+                break;
+            case CtrlMessageType.SwitchToStreamConnection:
+                _switched.TrySetResult();
                 break;
             case CtrlMessageType.LoginPinRequest:
                 await AnswerLoginAsync(previousAttemptFailed: false, cancellationToken);
@@ -328,13 +387,41 @@ public sealed class CtrlChannel : IAsyncDisposable
             BinaryPrimitives.WriteUInt32BigEndian(message, (uint)payload.Length);
             BinaryPrimitives.WriteUInt16BigEndian(message.AsSpan(4), type);
             if (!payload.IsEmpty)
-                _cipher.Encrypt(_localCounter++, payload.Span).CopyTo(message, HeaderSize);
-            await _connection.Stream.WriteAsync(message, cancellationToken);
+            {
+                var counter = _localCounter++;
+                // Over RUDP the passcode reply reuses the previous counter value (docs/protocol/17-rudp.md).
+                if (_overInternet && type == (ushort)CtrlMessageType.LoginPinReply)
+                    counter--;
+                _cipher.Encrypt(counter, payload.Span).CopyTo(message, HeaderSize);
+            }
+
+            await _transport.SendAsync(message, cancellationToken);
         }
         finally
         {
             _sendLock.Release();
         }
+    }
+
+    private async Task SendRawAsync(byte[] message, CancellationToken cancellationToken)
+    {
+        await _sendLock.WaitAsync(cancellationToken);
+        try
+        {
+            await _transport.SendAsync(message, cancellationToken);
+        }
+        finally
+        {
+            _sendLock.Release();
+        }
+    }
+
+    // Over RUDP the console expects heartbeat replies even when it sends no requests.
+    private async Task KeepAliveAsync(CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(KeepAliveInterval);
+        while (await timer.WaitForNextTickAsync(cancellationToken))
+            await SendAsync(CtrlMessageType.HeartbeatReply, ReadOnlyMemory<byte>.Empty, cancellationToken);
     }
 
     // The console accepts a locally generated id when it never sends one.

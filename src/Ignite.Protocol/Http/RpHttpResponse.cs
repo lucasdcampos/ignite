@@ -50,6 +50,18 @@ public sealed class RpHttpResponse
         return new RpHttpResponse(statusCode, ParseHeaders(lines.AsSpan(1)));
     }
 
+    /// <summary>
+    /// Parses a response that arrived whole (over SCE RUDP) and returns the bytes after its
+    /// header block.
+    /// </summary>
+    public static (RpHttpResponse Response, byte[] Remainder) ParseWhole(byte[] response)
+    {
+        var headerEnd = FindHeaderEnd(response);
+        if (headerEnd < 0)
+            throw new InvalidDataException("Response has no complete header block.");
+        return (Parse(response.AsSpan(0, headerEnd)), response[headerEnd..]);
+    }
+
     /// <summary>Parses "Key: Value" lines, as found in decrypted registration responses.</summary>
     public static Dictionary<string, string> ParseHeaderLines(string text) => ParseHeaders(text.Split("\r\n"));
 

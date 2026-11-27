@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using Ignite.Protocol.Crypto;
 using Ignite.Protocol.Http;
+using Ignite.Protocol.Rudp;
 
 namespace Ignite.Protocol.Session;
 
@@ -23,8 +24,25 @@ public static class SessionRequest
 
         await using var connection = await RpHttpConnection.ConnectAsync(console, timeout.Token);
         await connection.SendAsync(BuildRequest(console, registKey.Span), ReadOnlyMemory<byte>.Empty, timeout.Token);
-        var response = await connection.ReadResponseAsync(timeout.Token);
+        return ReadNonce(await connection.ReadResponseAsync(timeout.Token));
+    }
 
+    /// <summary>
+    /// Session request of an internet connection, over SCE RUDP on the ctrl path;
+    /// <paramref name="console"/> is the selected ctrl candidate (docs/protocol/05-session-request.md).
+    /// </summary>
+    public static async Task<byte[]> RequestNonceAsync(
+        RudpChannel rudp,
+        IPEndPoint console,
+        ReadOnlyMemory<byte> registKey,
+        CancellationToken cancellationToken = default)
+    {
+        var raw = await rudp.ExchangeAsync(Encoding.ASCII.GetBytes(BuildRequest(console, registKey.Span)), keepOpen: false, cancellationToken);
+        return ReadNonce(RpHttpResponse.ParseWhole(raw).Response);
+    }
+
+    private static byte[] ReadNonce(RpHttpResponse response)
+    {
         if (response.StatusCode != 200)
             throw RemotePlayException.FromApplicationReason(response.ApplicationReason, "Session request");
 

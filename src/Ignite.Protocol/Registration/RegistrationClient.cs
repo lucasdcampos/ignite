@@ -1,9 +1,12 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
+using System.Text;
 using Ignite.Protocol.Crypto;
 using Ignite.Protocol.Http;
 using Ignite.Protocol.Net;
+using Ignite.Protocol.Rudp;
 
 namespace Ignite.Protocol.Registration;
 
@@ -58,6 +61,34 @@ public sealed class RegistrationClient
 
             var body = await connection.ReadBodyAsync(response, timeout.Token);
             return RegistrationMessages.ParseResponseBody(cipher.Decrypt(0, body));
+        }
+    }
+
+    /// <summary>
+    /// Registers at the start of an internet connection, with the PSN session keys instead of a
+    /// PIN, over SCE RUDP (docs/protocol/04-registration.md#registration-over-psn).
+    /// </summary>
+    public async Task<RegisteredConsole> RegisterOverPsnAsync(
+        RudpChannel rudp,
+        PsnAccountId accountId,
+        PsnRegistrationKeys keys,
+        IPAddress localAddress,
+        CancellationToken cancellationToken = default)
+    {
+        var (payload, cipher) = RegistrationMessages.BuildPsnPayload(_tables, _createAmbassador(), accountId, keys);
+        using (cipher)
+        {
+            byte[] request = [.. Encoding.ASCII.GetBytes(RegistrationMessages.RequestHead(payload.Length, localAddress.ToString())), .. payload];
+            var (response, body) = RpHttpResponse.ParseWhole(await rudp.ExchangeAsync(request, keepOpen: false, cancellationToken));
+            if (response.StatusCode != 200)
+                throw RemotePlayException.FromApplicationReason(response.ApplicationReason, "Registration");
+            if (!int.TryParse(response.Header("Content-Length"), NumberStyles.None, CultureInfo.InvariantCulture, out var length)
+                || length <= 0 || length > body.Length)
+            {
+                throw new RemotePlayException(RemotePlayError.InvalidResponse, "Registration response has an incomplete body.");
+            }
+
+            return RegistrationMessages.ParseResponseBody(cipher.Decrypt(0, body.AsSpan(0, length)));
         }
     }
 

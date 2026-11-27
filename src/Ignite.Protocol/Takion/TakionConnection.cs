@@ -25,8 +25,10 @@ public sealed class TakionConnection : IAsyncDisposable
     private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan RetransmitInterval = TimeSpan.FromMilliseconds(200);
     private static readonly TimeSpan GapTimeout = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan SharedSocketPoll = TimeSpan.FromMilliseconds(250);
 
     private readonly Socket _socket;
+    private readonly bool _ownsSocket;
     private readonly ITakionHandler _handler;
     private readonly uint _localTag;
     private readonly bool _encrypted;
@@ -49,9 +51,10 @@ public sealed class TakionConnection : IAsyncDisposable
     private Task? _receiveLoop;
     private Task? _retransmitLoop;
 
-    private TakionConnection(Socket socket, ITakionHandler handler, bool encrypted)
+    private TakionConnection(Socket socket, bool ownsSocket, ITakionHandler handler, bool encrypted)
     {
         _socket = socket;
+        _ownsSocket = ownsSocket;
         _handler = handler;
         _encrypted = encrypted;
         _localTag = (uint)RandomNumberGenerator.GetInt32(1, int.MaxValue);
@@ -76,17 +79,39 @@ public sealed class TakionConnection : IAsyncDisposable
         bool encrypted,
         CancellationToken cancellationToken)
     {
-        var socket = new Socket(console.AddressFamily, SocketType.Dgram, ProtocolType.Udp)
+        var socket = new Socket(console.AddressFamily, SocketType.Dgram, ProtocolType.Udp);
+        try
         {
-            ReceiveBufferSize = 4 * 1024 * 1024,
-        };
+            await socket.ConnectAsync(console, cancellationToken);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+
+        return await ConnectAsync(socket, ownsSocket: true, handler, dontFragment, encrypted, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs Takion on a socket already connected to the console, such as the punched data path
+    /// of an internet connection. A socket that is not owned stays open after disposal.
+    /// </summary>
+    public static async Task<TakionConnection> ConnectAsync(
+        Socket socket,
+        bool ownsSocket,
+        ITakionHandler handler,
+        bool dontFragment,
+        bool encrypted,
+        CancellationToken cancellationToken)
+    {
         TakionConnection? connection = null;
         try
         {
-            if (dontFragment && console.AddressFamily == AddressFamily.InterNetwork)
-                socket.DontFragment = true;
-            await socket.ConnectAsync(console, cancellationToken);
-            connection = new TakionConnection(socket, handler, encrypted);
+            socket.ReceiveBufferSize = 4 * 1024 * 1024;
+            if (socket.AddressFamily == AddressFamily.InterNetwork)
+                socket.DontFragment = dontFragment;
+            connection = new TakionConnection(socket, ownsSocket, handler, encrypted);
             await connection.HandshakeAsync(cancellationToken);
             connection.Start();
             return connection;
@@ -95,7 +120,7 @@ public sealed class TakionConnection : IAsyncDisposable
         {
             if (connection is not null)
                 await connection.DisposeAsync();
-            else
+            else if (ownsSocket)
                 socket.Dispose();
             throw;
         }
@@ -178,7 +203,8 @@ public sealed class TakionConnection : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _stop.CancelAsync();
-        _socket.Dispose();
+        if (_ownsSocket)
+            _socket.Dispose();
         foreach (var task in new[] { _receiveLoop, _retransmitLoop })
         {
             if (task is null)
@@ -192,6 +218,8 @@ public sealed class TakionConnection : IAsyncDisposable
             }
         }
 
+        if (!_ownsSocket)
+            _socket.ReceiveTimeout = 0;
         _stop.Dispose();
     }
 
@@ -258,6 +286,11 @@ public sealed class TakionConnection : IAsyncDisposable
     {
         var buffer = new byte[MaxDatagramSize];
         Exception? error = null;
+
+        // A socket shared with a later connection cannot be closed to end the blocking receive,
+        // so the loop wakes up regularly to see whether it should stop.
+        if (!_ownsSocket)
+            _socket.ReceiveTimeout = (int)SharedSocketPoll.TotalMilliseconds;
         try
         {
             while (!_stop.IsCancellationRequested)
@@ -267,7 +300,7 @@ public sealed class TakionConnection : IAsyncDisposable
                 {
                     received = _socket.Receive(buffer);
                 }
-                catch (SocketException e) when (e.SocketErrorCode == SocketError.ConnectionReset)
+                catch (SocketException e) when (e.SocketErrorCode is SocketError.ConnectionReset || (e.SocketErrorCode == SocketError.TimedOut && !_ownsSocket))
                 {
                     continue;
                 }
