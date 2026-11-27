@@ -12,6 +12,7 @@ public enum RemotePlayError
     InvalidResponse,
     LoginFailed,
     Disconnected,
+    NatTraversalFailed,
 }
 
 public sealed class RemotePlayException : Exception
@@ -21,6 +22,12 @@ public sealed class RemotePlayException : Exception
     {
         Error = error;
         ApplicationReason = applicationReason;
+    }
+
+    public RemotePlayException(RemotePlayError error, string message, Exception innerException)
+        : base(message, innerException)
+    {
+        Error = error;
     }
 
     public RemotePlayException()
