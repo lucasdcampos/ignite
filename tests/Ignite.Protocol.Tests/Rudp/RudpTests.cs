@@ -90,6 +90,24 @@ public class RudpTests
     }
 
     [Fact]
+    public async Task ExchangeAsync_AcceptsLowerCountersAfterANewHandshake()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var console = new FakeRudpConsole();
+        await using var channel = new RudpChannel(console.ConnectClient(), InitialCounter, Tag);
+        var first = channel.ExchangeAsync("rgst"u8.ToArray(), keepOpen: false, timeout.Token);
+        await console.AnswerExchangeAsync("first"u8.ToArray(), finish: true, timeout.Token);
+        await first;
+
+        // Half the counter space below the first exchange, where a repeat would be.
+        console.NextCounter = 0xF100;
+        var second = channel.ExchangeAsync("init"u8.ToArray(), keepOpen: false, timeout.Token);
+        await console.AnswerExchangeAsync("second"u8.ToArray(), finish: true, timeout.Token);
+
+        Assert.Equal("second"u8.ToArray(), await second);
+    }
+
+    [Fact]
     public async Task ExchangeAsync_FailsWithoutConsole()
     {
         using var console = new FakeRudpConsole();

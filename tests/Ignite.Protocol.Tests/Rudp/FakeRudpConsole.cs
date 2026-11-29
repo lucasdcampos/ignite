@@ -16,6 +16,12 @@ internal sealed class FakeRudpConsole : IDisposable
 
     public IPEndPoint EndPoint => (IPEndPoint)_udp.Client.LocalEndPoint!;
 
+    /// <summary>The counter of the next frame; a real console picks a new one for every handshake.</summary>
+    public ushort NextCounter
+    {
+        set => _counter = value;
+    }
+
     /// <summary>Creates the client side: a socket connected to this console.</summary>
     public Socket ConnectClient()
     {

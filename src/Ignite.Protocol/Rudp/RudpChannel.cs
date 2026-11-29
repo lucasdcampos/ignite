@@ -14,6 +14,7 @@ public sealed class RudpChannel : IAsyncDisposable
     private const int MaxDatagramSize = 2048;
     private const int Attempts = 3;
     private const int MaxResends = 25;
+    private const byte CookieResponseSubtype = 0xA0;
     private static readonly byte[] HandshakeMiddle = [0x0B, 0x01, 0x01, 0x00, 0x01, 0x00];
     private static readonly byte[] HandshakeEnd = [0x05, 0x82];
     private static readonly byte[] AckTrailer = [0x00, 0x92];
@@ -61,7 +62,7 @@ public sealed class RudpChannel : IAsyncDisposable
         var cookie = initResponse.Data[8..].ToArray();
         await SendUntilAsync(
             () => BuildHandshake(RudpFrameType.CookieRequest, cookie),
-            frame => frame.Subtype == 0xA0 && frame.HasCounter,
+            frame => frame.Subtype == CookieResponseSubtype && frame.HasCounter,
             "COOKIE response",
             cancellationToken);
 
@@ -186,6 +187,10 @@ public sealed class RudpChannel : IAsyncDisposable
         bool deliver;
         lock (_lock)
         {
+            // The console starts a new counter on every handshake, so data from an earlier
+            // exchange says nothing about repeats in this one.
+            if (frame.Subtype == CookieResponseSubtype)
+                _lastDelivered = null;
             if (frame.HasCounter)
                 _remoteCounter = (ushort)(frame.Counter + 1);
             if (frame.HasAcknowledgement)
@@ -214,7 +219,7 @@ public sealed class RudpChannel : IAsyncDisposable
     private static bool CarriesData(RudpFrame frame) => (frame.Subtype & 0x0F) is 0x02 or 0x06;
 
     private static bool NeedsAcknowledgement(RudpFrame frame) =>
-        frame.HasCounter && frame.Subtype is not (0x24 or 0xC0 or 0xD0 or 0xA0);
+        frame.HasCounter && frame.Subtype is not (0x24 or 0xC0 or 0xD0 or CookieResponseSubtype);
 
     private void Acknowledge(ushort acknowledged)
     {
