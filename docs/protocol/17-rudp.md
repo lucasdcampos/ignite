@@ -66,6 +66,12 @@ the acknowledged counter.
 The local counter is not reset between the registration, the session request and the ctrl
 channel; they all use one RUDP instance.
 
+The console, on the other hand, starts a new random counter on every handshake (seen on a PS5:
+`0x48EC` for the registration, then `0xCE1E` for the session request). Detecting repeated
+console data frames must therefore restart with each COOKIE response: comparing with a counter
+from an earlier exchange drops real responses as repeats whenever the new counter falls in the
+lower half of the 16-bit space.
+
 ## Handshake
 
 Before each exchange (registration, session request, ctrl):
@@ -117,10 +123,10 @@ Ctrl messages keep their TCP format (8-byte header, encrypted payload,
   heartbeat reply (`0x01FE`) at least every 4.95 s, not only in answer to requests.
 - **Loss:** when nothing at all arrives for 10 s, the ctrl channel is considered gone.
 
-Counter quirks observed in open source clients (not yet verified on a console): on a PS5 the
-client's ctrl encryption counter skips one value after the ctrl request, so the first ctrl
-message uses counter 6 instead of 5; and the login passcode reply is encrypted with the
-counter value before the one it takes.
+Counter quirks observed in open source clients: on a PS5 the client's ctrl encryption counter
+skips one value after the ctrl request, so the first ctrl message uses counter 6 instead of 5
+(a PS5 accepted ctrl messages numbered this way); and the login passcode reply is encrypted
+with the counter value before the one it takes (not yet exercised on a console).
 
 ## Switch to the stream connection
 

@@ -182,14 +182,15 @@ The protocol is described in [PSN Remote Play session](protocol/15-psn-session.m
   data1, data2 and customData1. Sign-in sends a client duid so the token can open the push
   channel; installations signed in before that must sign in again.
 - `Ignite.Protocol/Punch`: `PunchSession` keeps the client sid and hashed id, numbers the
-  requests and answers every console OFFER as soon as it arrives. It speaks through
+  requests and answers every console OFFER as soon as it arrives, handing each one out once. It speaks through
   `IPunchSignaling`, so the protocol does not depend on PSN. `PathPuncher` negotiates one path:
   candidates (LAN address, STUN from two servers with port prediction for NATs that step their
   ports), OFFER, connectivity checks, ACCEPT, and answering the console's checks until both
   sides accepted.
 - `Ignite.Protocol/Rudp`: `RudpChannel` owns the ctrl path socket: handshakes, HTTP-like
-  exchanges, resends until acknowledged, and it drops data frames the console repeats so the
-  ctrl cipher counter cannot drift. `CtrlChannel` runs on a TCP or an RUDP transport.
+  exchanges, resends until acknowledged, and it drops data frames the console repeats within
+  one exchange (the console starts a new counter on every handshake) so the ctrl cipher
+  counter cannot drift. `CtrlChannel` runs on a TCP or an RUDP transport.
 - `RemotePlaySession.ConnectOverInternetAsync` runs the sequence of
   [SCE RUDP](protocol/17-rudp.md#order-of-the-internet-connection). Takion can borrow the
   data path socket: senkusha leaves it open (its receive loop polls instead of closing the
@@ -205,7 +206,12 @@ The protocol is described in [PSN Remote Play session](protocol/15-psn-session.m
 Not implemented yet: UPnP mappings, IPv6 candidates, and the many-socket port guessing for
 NATs with random port allocation (such NATs on both sides need console sharing).
 
-Not yet verified against a console.
+Verified on 2026-11-29 against a PS5 from a client on the console's own network: the PSN
+session (with a token from a sign-in that sent the client duid; an older token gets HTTP 403 on
+the push channel), both punched paths (selected through the LAN candidate), registration,
+session request and ctrl over RUDP, senkusha, and a 60 fps H.264 stream with audio. Not yet
+verified: a connection through real NATs (client on another network) and the login passcode
+over RUDP.
 
 ## Console sharing
 
