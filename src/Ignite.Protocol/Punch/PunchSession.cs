@@ -14,7 +14,8 @@ public interface IPunchSignaling
 /// <summary>
 /// The client's side of the punch messages of one PSN session: its identifiers, request ids,
 /// and the console's messages. Every console OFFER is acknowledged as soon as it arrives
-/// (docs/protocol/16-hole-punching.md#session-message-body).
+/// (docs/protocol/16-hole-punching.md#session-message-body); a repeated OFFER is acknowledged
+/// again but not handed out twice.
 /// </summary>
 public sealed class PunchSession : IAsyncDisposable
 {
@@ -23,6 +24,7 @@ public sealed class PunchSession : IAsyncDisposable
     private readonly IPunchSignaling _signaling;
     private readonly long _accountId;
     private readonly List<PunchMessage> _backlog = [];
+    private readonly HashSet<int> _offers = [];
     private readonly Lock _lock = new();
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _pump;
@@ -111,7 +113,15 @@ public sealed class PunchSession : IAsyncDisposable
                 if (message is null)
                     continue;
                 if (message.Action == PunchAction.Offer)
+                {
                     await SendAsync(PunchMessage.Acknowledge(message.RequestId), cancellationToken);
+
+                    // The console resends an OFFER it has not seen acknowledged yet; taking a
+                    // resent ctrl OFFER for the data path would check the wrong port.
+                    if (!_offers.Add(message.RequestId))
+                        continue;
+                }
+
                 if (message.Action == PunchAction.Terminate)
                     throw new RemotePlayException(RemotePlayError.Disconnected, "The console terminated the connection.");
                 Publish(message, null);

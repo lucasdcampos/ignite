@@ -68,6 +68,11 @@ must be plain JSON in the field order above.
 Every `OFFER` received from the console must be answered with a `RESULT` with its `reqId`,
 including extra or repeated offers that arrive while the client is busy.
 
+A PS5 resends an `OFFER` with the same `reqId` (seen with the ctrl path's offer while the client
+was still negotiating that path). The resend is answered again but is not a new offer: taking
+it for the data path would check the ctrl path's port, which no longer answers. The data path's
+offer has its own `reqId`.
+
 ## Per-path exchange
 
 1. Create a UDP socket bound to any local port and gather the client candidates for it

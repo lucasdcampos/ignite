@@ -152,6 +152,24 @@ public class PunchTests
     }
 
     [Fact]
+    public async Task PunchSession_HandsOutARepeatedOfferOnce()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var signaling = new FakeSignaling();
+        await using var session = new PunchSession(signaling, AccountId, 0x1111, ClientHashedId);
+        bool IsOffer(PunchMessage m) => m.Action == PunchAction.Offer;
+
+        await signaling.FromConsoleAsync(new PunchMessage(PunchAction.Offer, 19, 0, ConsoleOffer(9303)));
+        await signaling.FromConsoleAsync(new PunchMessage(PunchAction.Offer, 19, 0, ConsoleOffer(9303)));
+        await signaling.FromConsoleAsync(new PunchMessage(PunchAction.Offer, 20, 0, ConsoleOffer(9296)));
+
+        for (var i = 0; i < 3; i++)
+            Assert.Equal(PunchAction.Result, PunchMessage.Parse(await signaling.ToConsoleAsync(timeout.Token))!.Action);
+        Assert.Equal(19, (await session.WaitForAsync(IsOffer, TimeSpan.FromSeconds(5), "an offer", timeout.Token)).RequestId);
+        Assert.Equal(20, (await session.WaitForAsync(IsOffer, TimeSpan.FromSeconds(5), "an offer", timeout.Token)).RequestId);
+    }
+
+    [Fact]
     public async Task PunchAsync_NegotiatesPathWithConsole()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
