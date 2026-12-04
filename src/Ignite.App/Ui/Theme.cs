@@ -14,23 +14,29 @@ internal static class Theme
     public const float HeadingSize = 20;
     public const float TitleSize = 28;
 
-    // Monochrome: neutral greys, with white as the accent for primary actions and selections.
-    // Color is kept for status (ready, resting, errors).
-    public static readonly Vector4 Background = Rgb(0x0A0A0B);
-    public static readonly Vector4 BackgroundGlow = Rgb(0x121215);
-    public static readonly Vector4 Surface = Rgb(0x131315);
-    public static readonly Vector4 SurfaceHover = Rgb(0x18181B);
-    public static readonly Vector4 SurfaceRaised = Rgb(0x1E1E22);
-    public static readonly Vector4 SurfaceRaisedHover = Rgb(0x27272C);
-    public static readonly Vector4 SurfaceRaisedActive = Rgb(0x303036);
-    public static readonly Vector4 Border = Rgb(0x222226);
-    public static readonly Vector4 BorderStrong = Rgb(0x34343A);
+    // Navy surfaces follow the launcher background; white remains the primary action color.
+    public static readonly Vector4 Background = Rgb(0x0B0E15);
+    public static readonly Vector4 BackgroundGlow = Rgb(0x111D32);
+    public static readonly Vector4 Surface = Rgb(0x131B28);
+    public static readonly Vector4 SurfaceHover = Rgb(0x192438);
+    public static readonly Vector4 SurfaceRaised = Rgb(0x202D43);
+    public static readonly Vector4 SurfaceRaisedHover = Rgb(0x2A3B56);
+    public static readonly Vector4 SurfaceRaisedActive = Rgb(0x344968);
+    public static readonly Vector4 Border = Rgb(0x273349);
+    public static readonly Vector4 BorderStrong = Rgb(0x3A4C68);
     public static readonly Vector4 Text = Rgb(0xF4F4F5);
-    public static readonly Vector4 TextMuted = Rgb(0xA1A1AA);
-    public static readonly Vector4 TextFaint = Rgb(0x6B6B74);
+    public static readonly Vector4 TextMuted = Rgb(0xA7B3C8);
+    public static readonly Vector4 TextFaint = Rgb(0x75849B);
     public static readonly Vector4 Accent = Rgb(0xF4F4F5);
     public static readonly Vector4 AccentHover = Rgb(0xFFFFFF);
     public static readonly Vector4 AccentActive = Rgb(0xD4D4D8);
+    public static readonly Vector4 Selection = Rgb(0x479CFF);
+    public static readonly Vector4 HomeBackground = Rgb(0x0B0E15);
+    public static readonly Vector4 HomeTopLeft = Rgb(0x0D121E);
+    public static readonly Vector4 HomeTopRight = Rgb(0x111D32);
+    public static readonly Vector4 HomeSurface = Rgb(0x11151E);
+    public static readonly Vector4 HomeSurfaceTop = Rgb(0x171D29);
+    public static readonly Vector4 HomeBorder = Rgb(0x252B37);
 
     /// <summary>Text and marks drawn on top of <see cref="Accent"/>.</summary>
     public static readonly Vector4 OnAccent = Rgb(0x0A0A0B);
@@ -40,7 +46,7 @@ internal static class Theme
     public static readonly Vector4 Shade = Rgb(0x000000, 0.6f);
 
     /// <summary>Background of what floats over the video: dark enough to read over a white picture.</summary>
-    public static readonly Vector4 Overlay = Rgb(0x111113, 0.9f);
+    public static readonly Vector4 Overlay = Rgb(0x101A2A, 0.9f);
 
     /// <summary>Zero-terminated range list; the atlas keeps the pointer, so it is never freed.</summary>
     private static readonly unsafe uint* PrivateUseArea = CreateRanges(0xE000, 0xF8FF);
@@ -106,7 +112,7 @@ internal static class Theme
         colors[(int)ImGuiCol.Border] = Border;
         colors[(int)ImGuiCol.FrameBg] = SurfaceRaised;
         colors[(int)ImGuiCol.FrameBgHovered] = SurfaceRaisedHover;
-        colors[(int)ImGuiCol.FrameBgActive] = SurfaceRaisedHover;
+        colors[(int)ImGuiCol.FrameBgActive] = SurfaceRaisedActive;
         colors[(int)ImGuiCol.Button] = SurfaceRaised;
         colors[(int)ImGuiCol.ButtonHovered] = SurfaceRaisedHover;
         colors[(int)ImGuiCol.ButtonActive] = SurfaceRaisedActive;
@@ -119,7 +125,7 @@ internal static class Theme
         colors[(int)ImGuiCol.ScrollbarBg] = Rgb(0x000000, 0);
         colors[(int)ImGuiCol.ScrollbarGrab] = SurfaceRaisedHover;
         colors[(int)ImGuiCol.ScrollbarGrabHovered] = SurfaceRaisedActive;
-        colors[(int)ImGuiCol.ScrollbarGrabActive] = Rgb(0x3F3F46);
+        colors[(int)ImGuiCol.ScrollbarGrabActive] = BorderStrong;
         colors[(int)ImGuiCol.Separator] = Border;
         colors[(int)ImGuiCol.TextSelectedBg] = Rgb(0xFFFFFF, 0.25f);
         colors[(int)ImGuiCol.NavCursor] = Text;

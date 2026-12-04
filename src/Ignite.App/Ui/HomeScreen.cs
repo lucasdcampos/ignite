@@ -17,9 +17,9 @@ namespace Ignite.App.Ui;
 /// </summary>
 internal sealed class HomeScreen
 {
-    private const float CardWidth = 280;
-    private const float CardHeight = 332;
-    private const float ArtHeight = 160;
+    private const float CardWidth = 300;
+    private const float CardHeight = 240;
+    private const float ActionHeight = 52;
 
     private readonly AppServices _services;
     private readonly ForgetConsoleDialog _forget;
@@ -62,13 +62,16 @@ internal sealed class HomeScreen
         _services.Sharing.Follow(_entries);
     }
 
-    public void Draw()
+    public void Draw(bool showWelcome = true)
     {
         var consoles = PlayableConsoles.Merge(_entries, _services.Online.Consoles);
-        Widgets.BeginColumn("home", 1100);
-        Widgets.Space(12);
+        Widgets.BeginColumn("home");
+        if (showWelcome)
+            DrawWelcome();
+        else
+            Widgets.Space(32);
         DrawHeader(consoles.Count > 0);
-        Widgets.Space(14);
+        Widgets.Space(4);
         DrawNotices(_entries, consoles);
 
         if (consoles.Count == 0)
@@ -81,19 +84,65 @@ internal sealed class HomeScreen
         Widgets.EndColumn();
     }
 
+    private void DrawWelcome()
+    {
+        var start = ImGui.GetCursorScreenPos();
+        var width = ImGui.GetContentRegionAvail().X;
+        var windowHeight = ImGui.GetMainViewport().WorkSize.Y / Theme.Dp(1);
+        var height = Theme.Dp(Math.Clamp(windowHeight * 0.42f, 260, 376));
+        var draw = ImGui.GetWindowDrawList();
+        var right = start.X + width;
+        var bottom = start.Y + height;
+        draw.PushClipRect(start, new Vector2(right, bottom), true);
+
+        LauncherGraphics.Horizon(draw, start, new Vector2(width, height));
+
+        var showArt = width >= Theme.Dp(760);
+        if (showArt)
+        {
+            ConsoleArt.Draw(draw, new Vector2(right - height * 0.95f, start.Y + height * 0.06f), height * 1.3f,
+                blue: true, fadeStart: 0.44f, fadeEnd: 0.72f);
+        }
+
+        draw.PopClipRect();
+        var cursor = ImGui.GetCursorPos();
+        ImGui.SetCursorPos(cursor + new Vector2(0, height * 0.36f));
+        var signedIn = _services.Account.AccountId is not null;
+        var greeting = signedIn
+            ? _services.Account.OnlineName is { Length: > 0 } name ? $"Welcome back, {name}" : "Welcome back"
+            : "Welcome to Ignite";
+        var fontSize = showArt ? 46 : 38;
+        var textWidth = width - (showArt ? height * 0.9f + Theme.Dp(24) : 0);
+        var fullGreeting = greeting;
+        ImGui.PushFont(Theme.SemiBold, fontSize);
+        greeting = Widgets.Ellipsize(greeting, textWidth);
+        ImGui.PopFont();
+        Widgets.Text(greeting, fontSize, bold: true, wrap: false);
+        if (greeting != fullGreeting)
+            ImGui.SetItemTooltip(fullGreeting);
+        ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + textWidth);
+        Widgets.Text("Connect to your PlayStation 5 and play remotely.", 20, Theme.TextMuted);
+        ImGui.PopTextWrapPos();
+        ImGui.SetCursorPos(cursor + new Vector2(0, height));
+        ImGui.Dummy(Vector2.Zero);
+    }
+
     /// <summary>The title, with a button to pair another console once there is one.</summary>
     private void DrawHeader(bool anyConsole)
     {
-        var y = ImGui.GetCursorPosY();
-        Widgets.Title("Consoles");
-        if (!anyConsole)
-            return;
-        var titleHeight = ImGui.GetItemRectSize().Y;
-        var label = $"{Icons.Plus}  Pair a console";
-        Widgets.SameLineRight(Widgets.ButtonWidth(label, small: true));
-        ImGui.SetCursorPosY(y + ((titleHeight - Widgets.ButtonHeight(small: true)) / 2));
-        if (Widgets.Button(label, small: true))
-            PairRequested?.Invoke();
+        var start = ImGui.GetCursorPos();
+        var width = ImGui.GetContentRegionAvail().X;
+        ImGui.SetCursorPos(start + Theme.Dp(0, (ActionHeight - 28) / 2));
+        Widgets.Text("Consoles", 28, bold: true);
+        if (anyConsole)
+        {
+            var label = $"{Icons.Plus}  Pair a console";
+            ImGui.SetCursorPos(start + new Vector2(width - Widgets.ButtonWidth(label, textSize: 18), 0));
+            if (Widgets.Button(label, height: Theme.Dp(ActionHeight), textSize: 18))
+                PairRequested?.Invoke();
+        }
+        ImGui.SetCursorPos(start + Theme.Dp(0, ActionHeight));
+        ImGui.Dummy(Vector2.Zero);
     }
 
     private void DrawNotices(IReadOnlyList<ConsoleEntry> entries, IReadOnlyList<PlayableConsole> consoles)
@@ -112,7 +161,6 @@ internal sealed class HomeScreen
         var found = entries.FirstOrDefault(e => !e.Registered && e.State == ConsoleState.Ready && !consoles.Any(c => ReferenceEquals(c.Local, e)));
         if (found is not null && Widgets.Notice("found", Icons.Gamepad, $"{found.Name} is on your network. Pair it to play it here.", Theme.Text, "Pair"))
             PairRequested?.Invoke();
-        Widgets.Space(4);
     }
 
     private void DrawOnlineNotices()
@@ -211,36 +259,37 @@ internal sealed class HomeScreen
         var signedIn = _services.Internet.Available;
         Widgets.Centered(Icons.Gamepad, 40, Theme.TextFaint);
         Widgets.Space(10);
-        Widgets.Centered("No consoles yet", Theme.HeadingSize, bold: true);
+        Widgets.Centered("No consoles yet", 24, bold: true);
         Widgets.Space(2);
         Widgets.CenteredParagraph(
             signedIn
                 ? "PlayStation Network lists no PS5 for this account. You can pair one on this network instead."
                 : "Sign in to PlayStation Network to see your consoles, or pair one on this network.",
-            420);
+            480, 18);
         Widgets.Space(20);
 
         const string signIn = "Sign in";
         var pair = $"{Icons.Plus}  Pair a console";
         var spacing = Theme.Dp(10);
-        var width = Widgets.ButtonWidth(pair) + (signedIn ? 0 : Widgets.ButtonWidth(signIn) + spacing);
+        var width = Widgets.ButtonWidth(pair, textSize: 18) + (signedIn ? 0 : Widgets.ButtonWidth(signIn, textSize: 18) + spacing);
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0, (ImGui.GetContentRegionAvail().X - width) / 2));
         if (!signedIn)
         {
-            if (Widgets.Button(signIn, ButtonKind.Primary))
+            if (Widgets.Button(signIn, ButtonKind.Primary, height: Theme.Dp(ActionHeight), textSize: 18))
                 SignInRequested?.Invoke();
             ImGui.SameLine(0, spacing);
         }
 
-        if (Widgets.Button(pair, signedIn ? ButtonKind.Primary : ButtonKind.Secondary))
+        if (Widgets.Button(pair, signedIn ? ButtonKind.Primary : ButtonKind.Secondary, height: Theme.Dp(ActionHeight), textSize: 18))
             PairRequested?.Invoke();
     }
 
     private void DrawGrid(IReadOnlyList<PlayableConsole> consoles)
     {
-        var size = Theme.Dp(CardWidth, CardHeight);
-        var spacing = Theme.Dp(16);
-        var columns = Math.Max(1, (int)((ImGui.GetContentRegionAvail().X + spacing) / (size.X + spacing)));
+        var spacing = Theme.Dp(20);
+        var available = ImGui.GetContentRegionAvail().X;
+        var columns = Math.Clamp((int)((available + spacing) / (Theme.Dp(CardWidth) + spacing)), 1, 3);
+        var size = new Vector2(MathF.Min(Theme.Dp(440), (available - (spacing * (columns - 1))) / columns), Theme.Dp(CardHeight));
         for (var i = 0; i < consoles.Count; i++)
         {
             if (i % columns != 0)
@@ -255,55 +304,50 @@ internal sealed class HomeScreen
     {
         var status = ConsoleStatus.For(console, _wake.HostId == console.Id);
         var tone = ToneColor(status.Tone);
-        var padding = Theme.Dp(18);
+        var padding = Theme.Dp(24);
+        var rounding = Theme.Dp(18);
 
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(padding));
-        ImGui.BeginChild(console.Id, size, ImGuiChildFlags.AlwaysUseWindowPadding | ImGuiChildFlags.Borders, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
+        ImGui.BeginChild(console.Id, size, ImGuiChildFlags.AlwaysUseWindowPadding, ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
         ImGui.PopStyleVar();
 
         var drawList = ImGui.GetWindowDrawList();
         var origin = ImGui.GetWindowPos();
-        if (ImGui.IsWindowHovered(ImGuiHoveredFlags.ChildWindows | ImGuiHoveredFlags.AllowWhenBlockedByPopup))
-            drawList.AddRect(origin, origin + size, Theme.U32(Theme.BorderStrong), ImGui.GetStyle().ChildRounding, ImDrawFlags.None, Theme.Dp(1));
-        var inset = Theme.Dp(6);
-        DrawArt(drawList, origin + new Vector2(inset), new Vector2(origin.X + size.X - inset, origin.Y + Theme.Dp(ArtHeight)), tone, status.Tone == StatusTone.Offline);
+        var hovered = ImGui.IsWindowHovered(ImGuiHoveredFlags.ChildWindows);
+        LauncherGraphics.RoundedGradient(drawList, origin, origin + size, Theme.HomeSurfaceTop, Theme.HomeSurface, rounding);
+        drawList.AddRect(origin, origin + size, Theme.U32(Theme.WithAlpha(Theme.HomeBorder, 0.8f)), rounding, ImDrawFlags.None, Theme.Dp(1));
+        ConsoleArt.Draw(drawList, origin + Theme.Dp(24, 30), Theme.Dp(112), status.Tone == StatusTone.Offline ? 0.28f : 1);
 
         if (console.Local is { } local)
         {
-            ImGui.SetCursorPos(new Vector2(size.X - Theme.Dp(14 + 32), Theme.Dp(14)));
+            ImGui.SetCursorPos(new Vector2(size.X - Theme.Dp(16 + 32), Theme.Dp(18)));
             if (Widgets.IconButton(Icons.EllipsisVertical, "menu", "More options", 32))
                 ImGui.OpenPopup("console-menu");
             DrawMenu(local);
         }
 
-        ImGui.SetCursorPos(new Vector2(padding, Theme.Dp(ArtHeight + 16)));
-        ImGui.PushFont(Theme.SemiBold, Theme.HeadingSize - 1);
-        var name = Widgets.Ellipsize(console.Name, size.X - (padding * 2));
+        var textLeft = Theme.Dp(116);
+        ImGui.SetCursorPos(new Vector2(textLeft, Theme.Dp(34)));
+        ImGui.PushFont(Theme.SemiBold, 22);
+        var name = Widgets.Ellipsize(console.Name, size.X - textLeft - Theme.Dp(44));
         ImGui.PopFont();
-        Widgets.Text(name, Theme.HeadingSize - 1, bold: true);
-        Widgets.Dot(tone);
+        Widgets.Text(name, 22, bold: true, wrap: false);
+        if (ImGui.IsItemHovered())
+            ImGui.SetItemTooltip(console.Name);
+        ImGui.SetCursorPos(new Vector2(textLeft, Theme.Dp(70)));
+        Widgets.Text("PS5", 16, Theme.TextMuted);
+        ImGui.SetCursorPos(new Vector2(textLeft, Theme.Dp(108)));
+        Widgets.Dot(tone, 5);
         ImGui.SameLine(0, Theme.Dp(8));
-        Widgets.Text(status.Label, Theme.SmallSize);
+        Widgets.Text(status.Label, 16, tone, wrap: false);
         if (status.Detail is not null)
-            Widgets.Text(status.Detail, Theme.SmallSize, Theme.TextMuted);
+            ImGui.SetItemTooltip(status.Detail);
 
-        ImGui.SetCursorPosY(size.Y - padding - Widgets.ButtonHeight());
+        ImGui.SetCursorPos(new Vector2(padding, size.Y - padding - Theme.Dp(ActionHeight)));
         DrawAction(console, status.Action);
+        if (hovered || ImGui.IsItemFocused())
+            drawList.AddRect(origin, origin + size, Theme.U32(Theme.WithAlpha(Theme.Selection, 0.7f)), rounding, ImDrawFlags.None, Theme.Dp(1.2f));
         ImGui.EndChild();
-    }
-
-    /// <summary>The top of a card: a dark panel with the controller glyph in a soft glow of the status color.</summary>
-    private static void DrawArt(ImDrawListPtr drawList, Vector2 min, Vector2 max, Vector4 tone, bool offline)
-    {
-        const int rings = 24;
-        drawList.AddRectFilled(min, max, Theme.U32(Theme.SurfaceHover), Theme.Dp(10));
-        var center = (min + max) / 2;
-        drawList.PushClipRect(min, max, true);
-        // Many faint discs stacked from the outside in add up to a smooth radial glow.
-        for (var i = 0; i < rings; i++)
-            drawList.AddCircleFilled(center, Theme.Dp(120) * (1 - (i / (float)rings)), Theme.U32(Theme.WithAlpha(tone, 0.011f)), 64);
-        drawList.PopClipRect();
-        Widgets.DrawCentered(drawList, Theme.Regular, 44, center, Theme.WithAlpha(Theme.Text, offline ? 0.35f : 0.92f), Icons.Gamepad);
     }
 
     private void DrawMenu(ConsoleEntry entry)
@@ -340,24 +384,24 @@ internal sealed class HomeScreen
         switch (action)
         {
             case ConsoleAction.Play when _services.Consoles.Find(console.Id) is { } stored:
-                if (Widgets.Button($"{Icons.Play}  Play", ButtonKind.Primary, Widgets.Fill))
+                if (Widgets.Button($"{Icons.Play}  Play", ButtonKind.Primary, Widgets.Fill, height: Theme.Dp(ActionHeight), textSize: 18))
                     PlayRequested?.Invoke(console.Local!, stored);
                 break;
             case ConsoleAction.WakeAndPlay:
-                if (Widgets.Button($"{Icons.Power}  Turn on and play", ButtonKind.Primary, Widgets.Fill))
+                if (Widgets.Button($"{Icons.Power}  Turn on and play", ButtonKind.Primary, Widgets.Fill, height: Theme.Dp(ActionHeight), textSize: 18))
                     _wake.Begin(console.Id);
                 break;
             case ConsoleAction.PlayOverInternet:
-                if (Widgets.Button($"{Icons.Play}  Play", ButtonKind.Primary, Widgets.Fill))
+                if (Widgets.Button($"{Icons.Play}  Play", ButtonKind.Primary, Widgets.Fill, height: Theme.Dp(ActionHeight), textSize: 18))
                     InternetPlayRequested?.Invoke(console.Online!);
                 ImGui.SetItemTooltip("Connects through PlayStation Network");
                 break;
             case ConsoleAction.Waking:
-                if (Widgets.Button("Cancel", ButtonKind.Secondary, Widgets.Fill))
+                if (Widgets.Button("Cancel", ButtonKind.Secondary, Widgets.Fill, height: Theme.Dp(ActionHeight), textSize: 18))
                     _wake.Cancel();
                 break;
             default:
-                Widgets.Button("Not available", ButtonKind.Secondary, Widgets.Fill, enabled: false);
+                Widgets.Button("Not available", ButtonKind.Secondary, Widgets.Fill, enabled: false, height: Theme.Dp(ActionHeight), textSize: 18);
                 break;
         }
     }

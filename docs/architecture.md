@@ -102,9 +102,20 @@ The UI targets people who just want to play, so every page has one obvious actio
 technical options stay behind "Custom" and the Advanced settings. Text is short, and what only
 helps when something goes wrong (addresses, decoder names, packet counts) stays out of the way.
 
-- `Ui/Shell` draws the window chrome and switches between pages. The top bar has the logo and,
-  on the right, the account (a "Sign in" button, or an icon once signed in, both opening the
-  Account settings) and the settings button.
+Shared surfaces use a dark navy palette matching the launcher: settings groups, fields,
+secondary buttons, menus and their hover/pressed states use progressively lighter blue tones.
+Borders and secondary text follow the same cool palette. Primary actions remain white, and
+status and destructive-action colors retain their meaning. Stream overlays and the stream
+settings panel use translucent navy backgrounds for consistent controls over the video.
+
+- `Ui/Shell` draws the background and switches between pages. After setup, a left sidebar
+  contains the Ignite logo, Home, Consoles and Settings. The account at the bottom opens
+  Account settings. The sidebar is 272 design units wide with 50-unit navigation rows and
+  a subtle rounded gradient for the selection. Below 1100 design units of window width it
+  collapses to an 80-unit icon rail with tooltips, leaving room for content at higher DPI scales.
+  Its footer shows the installed version (`vX.Y.Z`), or `dev` for a build that was not
+  installed, on every launcher page that uses the sidebar. The compact rail keeps this label,
+  truncating long versions with the full value in its tooltip.
   - **Setup** (first run) has three steps (`SetupFlow`). The welcome has one main button, "Sign
     in with PlayStation", which opens PlayStation's sign-in page in the browser. The next step
     explains how to finish there and moves on by itself as soon as the account is signed in.
@@ -115,13 +126,30 @@ helps when something goes wrong (addresses, decoder names, packet counts) stays 
     so both stay on the home screen and in Settings. The setup is shown until `settings.json`
     records `SetupCompleted`; installations that are signed in and have a paired console or a
     refresh token skip it. "Set up later" skips it; Settings > Advanced can run it again.
-  - **Home**: the title with "Pair a console", then one card per console with a single main
+  - **Home**: a welcome using the stored PSN online name when available, a diffuse blue curve
+    and a PS5 illustration, then "Consoles" with "Pair a console". Content follows the sidebar
+    with 32-unit side margins (24 beside the collapsed rail), using the available width instead
+    of a centered column. The full-window background grades continuously from dark navy at
+    the top to near-black at the bottom. The welcome title is 46 units (38 without the art),
+    its subtitle 20, and the section title 28; its height adapts to the window height.
+    The Consoles navigation item opens the same list without the welcome. Cards use one to
+    three columns, with a 300-unit target minimum and a 440-unit maximum per card, keeping a
+    single console in a regular left-aligned grid cell. Cards are 240 units tall with 24-unit
+    padding, 20-unit gaps, a subtle internal gradient and 52-unit main buttons, matching the
+    height of "Pair a console". Each card shows 112-unit PS5 artwork, the name, model and a
+    colored status, with extra status details in a tooltip. Hover or keyboard/gamepad focus on
+    its action draws a blue border. The PS5 illustration is an embedded transparent PNG,
+    prefiltered at load time into half-size SDL textures shared by the welcome and cards.
+    `ConsoleArt` picks the closest level at least as large as the physical display size,
+    including framebuffer scale, and uses linear filtering; alpha-weighted averaging keeps
+    transparent edges clean. This avoids aliasing when shrinking the original PNG; see
+    [home artwork](home-artwork.md) for its origin and generation prompt.
+    Each console has a single main
     button: *Play* when the console is ready, *Turn on and play* for a paired console in rest
     mode (`WakeAndPlay` sends wake-up packets every 10 s and launches as soon as discovery
     reports the console ready, giving up after 60 s), *Play* through PSN for any other console
-    PSN lists, or a disabled button when it cannot be played. The top of a card is a dark panel
-    with the controller glyph in a soft glow of the status color (green ready, amber in rest
-    mode, white over the internet, grey not found), drawn as many faint discs. The card's menu
+    PSN lists, or a disabled button when it cannot be played. Status colors are green for ready,
+    amber for rest mode, white over the internet and grey when not found. The card's menu
     shares a paired console with a friend, stops sharing it or forgets it, and offers pairing
     for an unpaired console seen on the network. Quiet notices (an icon in the status color,
     the message and one action or a close button) report start-up problems, why the last
@@ -166,7 +194,9 @@ helps when something goes wrong (addresses, decoder names, packet counts) stays 
     (`OverlayVisibility`); it stays while the mouse is on it, a control is held, its menu or the
     stream settings are open. The mouse cursor hides with it. Its window never takes keyboard
     or gamepad focus, so clicking it leaves the controller with the game, and its tooltips sit
-    above the bar instead of under the mouse.
+    above the bar instead of under the mouse. Tooltip text (including each line of the connection
+    summary) is unwrapped so the auto-sized window follows the text's natural width; wrapped
+    text would collapse it to one character per line.
   - Volume: the slider sets the game audio from 0 to 100 (dragging, or the mouse wheel in steps
     of 5, with the value shown above it while it changes) and the speaker button mutes; unmuting
     at 0 goes back to 50. `AudioOutput` scales the PCM with `SDL_SetAudioStreamGain`, using the
@@ -213,11 +243,11 @@ helps when something goes wrong (addresses, decoder names, packet counts) stays 
   ImGui slider with its drawing hidden, for its mouse, keyboard and gamepad handling, and draw
   a thin track and a round knob where its grab is. Escape or the gamepad's Circle button goes
   back from secondary pages.
-- `Ui/Theme` holds colors, the type scale and the ImGui style. The look is minimal and
-  monochrome: near-black backgrounds, neutral grey surfaces with 1 px borders, and white as
-  the accent for primary buttons, selected options and switches (with dark text and marks on
-  top). Color is used only for status (ready, resting, warnings, errors). What floats over the
-  video uses a near-black at 90 % opacity, readable over a white picture. Sizes are in design
+- `Ui/Theme` holds colors, the type scale and the ImGui style. The look is minimal: dark navy
+  backgrounds, blue-tinted surfaces with subtle borders, and white as the accent for primary
+  buttons, selected options and switches (with dark text and marks on top). Brighter semantic
+  colors identify status (ready, resting, warnings, errors). What floats over the video uses
+  dark navy at 90 % opacity, readable over a white picture. Sizes are in design
   units scaled by the window's content scale (`SdlHost.ContentScale`: display scale divided by
   pixel density) and updated when the window moves to a display with another scale. Text uses
   Inter with Lucide icons merged into each weight; Inter's own private-use glyphs are excluded
@@ -514,8 +544,8 @@ In the app (`Ignite.Core/Updates`):
   `IUpdateFeed` (`VelopackUpdateFeed` in the app, fakes in tests). Failures are ignored: being
   offline is normal and the next start checks again. Builds that were not installed (for
   example `dotnet run`) never check.
-- The top bar shows the installed version next to the name ("dev" for a build that was not
-  installed), and Settings repeats it at the bottom.
+- The sidebar footer shows the installed version ("dev" for a build that was not installed).
+  Settings > About repeats it and explains that development builds do not check for updates.
 - Nothing is downloaded until the user agrees. The home screen shows "Ignite x.y.z is
   available" with a Download button, then the progress, then "Restart now". Restart now leaves
   the main loop, disposes the services and hands over to Velopack, which installs the update
@@ -541,8 +571,22 @@ the protocol documents into public pages. The repository's Pages source must be 
 "GitHub Actions".
 
 - The page is served under `/ignite/`, so every link to its own files is relative.
+- The presentation uses the app's dark palette with orange accents, system fonts and inline
+  SVG icons. It remains one `index.html` and one `style.css`, with no JavaScript, external
+  fonts, packages or build step. The responsive layout keeps navigation visible on small
+  screens and stacks feature and download cards. Native `details` elements expose platform
+  installation help; keyboard focus, a skip link and reduced-motion preferences are supported.
+  When changing the page, check desktop and mobile layouts, anchor navigation and installation
+  disclosures in a browser, including horizontal overflow and keyboard access.
 - Images are copies (the 256 px app icon, the 32 px icon as favicon, `docs/images/home.png`),
   because Pages only serves what is inside `site/`.
+  The README and website hero share the same 1600 × 900 launcher showcase, rendered with
+  isolated demo data: Bedroom in rest mode, Living Room ready to play and Office PS5 offline.
+  Use demo fixtures rather than a personal installation or live discovery when refreshing it.
+  Refresh `docs/images/home.png` and `site/images/home.png` together, keeping the alternative
+  text aligned with the image. Leave dimensions off the README image so narrow Markdown
+  previews preserve its aspect ratio. The website declares matching intrinsic HTML dimensions
+  and uses `height: auto` when scaling the image.
 - The download buttons point at `releases/latest/download/<file>`, which relies on the release
   file names staying free of the version (see the channel note above). Renaming a release file
   breaks those links.
@@ -573,10 +617,15 @@ there, since the runners have neither.
   resets with a virtual gamepad, and exercise native SDL resampling to verify channel
   routing, sample counts, continuity and the haptics queue's latency bound without hardware.
 - The update flow (check, download on request, failures, install on restart) is tested with a
-  fake `IUpdateFeed`, and the home screen is drawn in every update state.
+  fake `IUpdateFeed`. UI tests assert the rendered update notices and click Download, Try again
+  and Restart now through the full flow, without downloading or installing a release. The
+  version/dev footer is checked on Home and Settings with expanded and compact sidebars.
 - Launcher logic (wake-and-play timing, console status, setup gating) has unit tests, and
   every page is drawn for a few frames with a headless Dear ImGui context to catch layout and
   id-stack errors.
+- Image reduction tests verify area averaging, alpha-weighted colors, fully transparent
+  pixels and odd dimensions. The TCP ctrl test peer reads the complete feature-enable
+  exchange before closing, so client writes cannot race its shutdown.
 - The app has a smoke-test mode: `IGNITE_SCREENSHOT=<file.bmp>` renders 90 frames, saves a
   screenshot and exits. Combined with `IGNITE_DATA_DIR` pointing at an empty directory it
   captures the first-run setup.

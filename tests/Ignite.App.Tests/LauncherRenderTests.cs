@@ -51,6 +51,25 @@ public sealed unsafe class LauncherRenderTests : IDisposable
         Render(() => shell.Draw(null));
     }
 
+    [Theory]
+    [InlineData(ImGuiCol.ChildBg)]
+    [InlineData(ImGuiCol.PopupBg)]
+    [InlineData(ImGuiCol.FrameBg)]
+    [InlineData(ImGuiCol.FrameBgHovered)]
+    [InlineData(ImGuiCol.FrameBgActive)]
+    [InlineData(ImGuiCol.Button)]
+    [InlineData(ImGuiCol.ButtonHovered)]
+    [InlineData(ImGuiCol.ButtonActive)]
+    [InlineData(ImGuiCol.Header)]
+    public void NavySettingsSurfacesKeepTextReadable(ImGuiCol background)
+    {
+        var color = ImGui.GetStyle().Colors[(int)background];
+        Assert.True(color.Z > color.Y && color.Y > color.X, "Settings surfaces should share the launcher's navy tint.");
+        Assert.True(Contrast(Theme.Text, color) >= 4.5, "Enabled control labels must remain readable in every state.");
+        if (background is ImGuiCol.ChildBg or ImGuiCol.PopupBg or ImGuiCol.FrameBg)
+            Assert.True(Contrast(Theme.TextMuted, color) >= 4.5, "Secondary labels must remain readable on settings groups and fields.");
+    }
+
     [Fact]
     public void ConfiguredInstallationOpensTheHomeScreenWithItsConsoles()
     {
@@ -67,8 +86,167 @@ public sealed unsafe class LauncherRenderTests : IDisposable
         Render(() => shell.Draw(null));
     }
 
+    [Theory]
+    [InlineData(null, "dev", 960, 1f)]
+    [InlineData(null, "dev", 1586, 1f)]
+    [InlineData("1.2.3", "v1.2.3", 960, 1f)]
+    [InlineData("1.2.3", "v1.2.3", 1586, 1.5f)]
+    public void SidebarShowsTheInstalledVersionOrDevOnHomeAndSettings(string? installed, string expected, float width, float scale)
+    {
+        ImGui.GetIO().DisplaySize = new Vector2(width, 900);
+        Theme.Apply(scale);
+        _updates.CurrentVersion = installed;
+        _updates.Newer = installed is null ? "9.0.0" : null;
+        _services.Settings.Save(_services.Settings.Current with { SetupCompleted = true });
+        _services.Updater.Start();
+        var shell = new Shell(_services);
+
+        var home = LogDrawnText(() => shell.Draw(null));
+        Assert.Contains(expected, home, StringComparison.Ordinal);
+        Assert.DoesNotContain("is available", home, StringComparison.Ordinal);
+
+        var sidebar = FindChild("sidebar");
+        Click(sidebar.Pos + Theme.Dp(40, 257), () => { shell.Draw(null); return shell.Page; });
+        Assert.Equal(Page.Settings, shell.Page);
+        Assert.Contains(expected, LogDrawnText(() => shell.Draw(null)), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(960, 600, 1f)]
+    [InlineData(1100, 800, 1f)]
+    [InlineData(1280, 800, 1f)]
+    [InlineData(1280, 800, 1.5f)]
+    [InlineData(1586, 992, 1f)]
+    [InlineData(1920, 1080, 2f)]
+    public void HomeCardsFitBesideTheSidebarAndWrapAtDifferentScales(float width, float height, float scale)
+    {
+        ImGui.GetIO().DisplaySize = new Vector2(width, height);
+        Theme.Apply(scale);
+        _services.Settings.Save(_services.Settings.Current with { SetupCompleted = true });
+        for (var i = 0; i < 4; i++)
+            _services.Consoles.Save(new StoredConsole($"console-{i}", $"Living Room {i}", null, "00", "", "", 0));
+        var shell = new Shell(_services);
+        Render(() => shell.Draw(null));
+
+        var sidebar = FindChild("sidebar");
+        var column = FindChild("home");
+        Assert.Equal(Theme.Dp(width < Theme.Dp(1100) ? 80 : 272), sidebar.Size.X, 1);
+        Assert.True(column.Pos.X >= sidebar.Pos.X + sidebar.Size.X);
+        Assert.True(column.Pos.X + column.Size.X <= width);
+        Assert.InRange(column.Pos.X - sidebar.Pos.X - sidebar.Size.X, Theme.Dp(24) - 1, Theme.Dp(32) + 1);
+        var first = FindChild("console-0");
+        for (var i = 0; i < 4; i++)
+        {
+            var card = FindChild($"console-{i}");
+            Assert.True(card.Pos.X >= column.Pos.X);
+            Assert.True(card.Pos.X + card.Size.X <= column.Pos.X + column.Size.X + 1);
+            Assert.InRange(card.Size.Y, Theme.Dp(240) - 1, Theme.Dp(240) + 1);
+            Assert.True(card.Size.X <= Theme.Dp(440) + 1);
+        }
+        Assert.True(FindChild("console-3").Pos.Y > first.Pos.Y, "The fourth card wraps to a new row.");
+    }
+
+    [Theory]
+    [InlineData(960)]
+    [InlineData(1586)]
+    public void SidebarNavigatesToConsolesSettingsHomeAndAccount(float width)
+    {
+        ImGui.GetIO().DisplaySize = new Vector2(width, 900);
+        Theme.Apply(1);
+        _services.Settings.Save(_services.Settings.Current with { SetupCompleted = true });
+        var shell = new Shell(_services);
+        Render(() => shell.Draw(null));
+        var sidebar = FindChild("sidebar");
+        Page Draw() { shell.Draw(null); return shell.Page; }
+
+        Assert.Equal(Page.Consoles, Click(sidebar.Pos + Theme.Dp(40, 197), Draw));
+        Assert.Equal(Page.Settings, Click(sidebar.Pos + Theme.Dp(40, 257), Draw));
+        Assert.Equal(Page.Home, Click(sidebar.Pos + Theme.Dp(40, 137), Draw));
+        Assert.Equal(Page.Settings, Click(sidebar.Pos + new Vector2(Theme.Dp(36), sidebar.Size.Y - Theme.Dp(55)), Draw));
+    }
+
+    [Theory]
+    [InlineData(960, 1f)]
+    [InlineData(1280, 1.5f)]
+    [InlineData(1586, 1f)]
+    [InlineData(2560, 1f)]
+    public void ASingleConsoleUsesARegularGridCellRatherThanFillingThePage(float width, float scale)
+    {
+        ImGui.GetIO().DisplaySize = new Vector2(width, 992);
+        Theme.Apply(scale);
+        _services.Settings.Save(_services.Settings.Current with { SetupCompleted = true });
+        _services.Consoles.Save(new StoredConsole("console-0", "Living Room", null, "00", "", "", 0));
+        var shell = new Shell(_services);
+        Render(() => shell.Draw(null));
+        var single = FindChild("console-0");
+        var singleWidth = single.Size.X;
+        Assert.InRange(singleWidth, Theme.Dp(300), Theme.Dp(440) + 1);
+        Assert.Equal(FindChild("home").Pos.X, single.Pos.X, 1);
+
+        for (var i = 1; i < 3; i++)
+            _services.Consoles.Save(new StoredConsole($"console-{i}", $"Console {i}", null, "00", "", "", 0));
+        Render(() => shell.Draw(null));
+
+        // Extra rows may introduce the page scrollbar, slightly reducing the grid's available width.
+        Assert.InRange(FindChild("console-0").Size.X, singleWidth - Theme.Dp(10), singleWidth + 1);
+    }
+
+    [Theory]
+    [InlineData(960, 600, 1f)]
+    [InlineData(1586, 992, 1.5f)]
+    public void LargerPairButtonStillOpensPairing(float width, float height, float scale)
+    {
+        ImGui.GetIO().DisplaySize = new Vector2(width, height);
+        Theme.Apply(scale);
+        _services.Settings.Save(_services.Settings.Current with { SetupCompleted = true });
+        _services.Consoles.Save(new StoredConsole("console", "Living Room", null, "00", "", "", 0));
+        var shell = new Shell(_services);
+        Render(() => shell.Draw(null));
+        var column = FindChild("home");
+        var welcomeHeight = Theme.Dp(Math.Clamp(height / scale * 0.42f, 260, 376));
+        var buttonCenter = column.Pos + new Vector2(column.Size.X - Theme.Dp(60), welcomeHeight + Theme.Dp(10 + 26));
+
+        var page = Click(buttonCenter, () => { shell.Draw(null); return shell.Page; });
+
+        Assert.Equal(Page.Pair, page);
+    }
+
     [Fact]
-    public void HomeScreenDrawsEveryUpdateStep()
+    public void BannerImageFadesItsOwnAlphaBeforeItsClippingEdge()
+    {
+        var checkedVertices = false;
+        Render(() => InWindow(() =>
+        {
+            var draw = ImGui.GetWindowDrawList();
+            var first = draw.VtxBuffer.Size;
+            var origin = ImGui.GetCursorScreenPos();
+            var size = new Vector2(320, 480);
+            ConsoleArt.DrawImage(draw, new ImTextureRef(null, new ImTextureID((nint)1)), origin, size,
+                new Vector4(1, 1, 1, 0.8f), fadeStart: 0.44f, fadeEnd: 0.72f);
+            var bottom = origin.Y + size.Y * 0.72f;
+            var hasIntermediateAlpha = false;
+            var hasTransparentEdge = false;
+            for (var i = first; i < draw.VtxBuffer.Size; i++)
+            {
+                var vertex = draw.VtxBuffer[i];
+                var alpha = vertex.Col >> 24;
+                Assert.InRange(vertex.Pos.Y, origin.Y, bottom + 0.01f);
+                if (MathF.Abs(vertex.Pos.Y - bottom) < 0.01f)
+                {
+                    Assert.Equal(0u, alpha);
+                    hasTransparentEdge = true;
+                }
+                hasIntermediateAlpha |= alpha is > 0 and < 200;
+            }
+            Assert.True(hasIntermediateAlpha);
+            Assert.True(hasTransparentEdge);
+            checkedVertices = true;
+        }));
+        Assert.True(checkedVertices);
+    }
+
+    [Fact]
+    public void HomeUpdateNoticeDownloadsRetriesAndRequestsRestart()
     {
         _updates.CurrentVersion = "1.0.0";
         _updates.Newer = "1.1.0";
@@ -80,20 +258,22 @@ public sealed unsafe class LauncherRenderTests : IDisposable
 
         updater.Start();
         Assert.Equal(UpdateState.Available, updater.State);
-        Render(() => shell.Draw(null));
+        Assert.Contains("Ignite 1.1.0 is available.", LogDrawnText(() => shell.Draw(null)), StringComparison.Ordinal);
 
-        updater.Download();
+        ClickUpdateAction("Download", shell);
         Assert.Equal(UpdateState.Downloading, updater.State);
-        Render(() => shell.Draw(null));
+        Assert.Contains("Downloading Ignite 1.1.0... 50%", LogDrawnText(() => shell.Draw(null)), StringComparison.Ordinal);
 
         download.SetException(new IOException("disk full"));
         Assert.Equal(UpdateState.Failed, updater.State);
-        Render(() => shell.Draw(null));
+        Assert.Contains("disk full", LogDrawnText(() => shell.Draw(null)), StringComparison.Ordinal);
 
         _updates.Download = Task.CompletedTask;
-        updater.Download();
+        ClickUpdateAction("Try again", shell);
         Assert.Equal(UpdateState.Ready, updater.State);
-        Render(() => shell.Draw(null));
+        Assert.Contains("Ignite 1.1.0 is ready.", LogDrawnText(() => shell.Draw(null)), StringComparison.Ordinal);
+        ClickUpdateAction("Restart now", shell);
+        Assert.True(updater.InstallRequested);
     }
 
     [Fact]
@@ -202,6 +382,46 @@ public sealed unsafe class LauncherRenderTests : IDisposable
     }
 
     [Fact]
+    public void ConnectionTooltipFitsItsSummaryWithoutWrapping()
+    {
+        var toolbar = new StreamToolbar();
+        var statistics = new StreamStatistics(60, 15, 0, null, 1920, 1080, 4, PacketLossPercent: 0.5);
+        var state = new ToolbarState(Fullscreen: false, Playing: true, SettingsOpen: false, statistics, 0, 1280);
+        Render(() => toolbar.Draw(state, 1));
+        var window = ImGuiP.FindWindowByName("stream-toolbar");
+        var connection = new Vector2(window.Pos.X + Theme.Dp(8 + 36 + 104 + 13 + 36 + 13 + 20), window.Pos.Y + (window.Size.Y / 2));
+
+        Hover(connection, () => toolbar.Draw(state, 1));
+        AssertToolbarTooltip(window, 4);
+
+        Hover(connection, () => toolbar.Draw(state with { Statistics = null }, 1));
+        AssertToolbarTooltip(window, 1);
+    }
+
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    [InlineData(2f)]
+    public void SettingsTooltipFitsOneLineAboveTheToolbar(float scale)
+    {
+        Theme.Apply(scale);
+        var toolbar = new StreamToolbar();
+        var state = new ToolbarState(Fullscreen: false, Playing: true, SettingsOpen: false, Statistics: null, 0, 1280);
+        Render(() => toolbar.Draw(state, 1));
+        var window = ImGuiP.FindWindowByName("stream-toolbar");
+        var settings = new Vector2(window.Pos.X + window.Size.X - Theme.Dp(8 + 36 + 13 + 36 + 18), window.Pos.Y + (window.Size.Y / 2));
+
+        Hover(settings, () => toolbar.Draw(state, 1));
+        var tooltip = AssertToolbarTooltip(window, 1);
+        ImGui.PushFont(Theme.Regular, Theme.SmallSize);
+        var textWidth = ImGui.CalcTextSize("Stream settings (F1)").X;
+        ImGui.PopFont();
+
+        Assert.InRange(tooltip.ContentSize.X, textWidth - 1, textWidth + 1);
+        Assert.InRange(tooltip.Pos.X + (tooltip.Size.X / 2), settings.X - 1, settings.X + 1);
+    }
+
+    [Fact]
     public void ToolbarDisconnectsAWatchedStreamAtOnceAndAsksWhenPlaying()
     {
         var toolbar = new StreamToolbar();
@@ -265,11 +485,73 @@ public sealed unsafe class LauncherRenderTests : IDisposable
         return result;
     }
 
+    private static ImGuiWindowPtr AssertToolbarTooltip(ImGuiWindowPtr toolbar, int lines)
+    {
+        var tooltip = ImGuiP.FindWindowByName("##Tooltip_00");
+        Assert.False(tooltip.IsNull);
+        Assert.True(tooltip.Active);
+        Assert.False(tooltip.Hidden);
+        var expectedHeight = (Theme.Dp(Theme.SmallSize) * lines) + (ImGui.GetStyle().ItemSpacing.Y * (lines - 1));
+        Assert.InRange(tooltip.ContentSize.Y, expectedHeight - 1, expectedHeight + 1);
+        Assert.True(tooltip.Pos.Y + tooltip.Size.Y <= toolbar.Pos.Y - Theme.Dp(10) + 1);
+        return tooltip;
+    }
+
+    private static void Hover(Vector2 at, Action draw)
+    {
+        ImGui.GetIO().AddMousePosEvent(at.X, at.Y);
+        for (var frame = 0; frame < 60; frame++)
+            Frame(draw);
+    }
+
     private static void Frame(Action draw)
     {
         ImGui.NewFrame();
         draw();
         ImGui.Render();
+    }
+
+    private string LogDrawnText(Action draw)
+    {
+        Render(draw);
+        var path = Path.Combine(_directory, $"ui-{Guid.NewGuid():N}.log");
+        Frame(() =>
+        {
+            ImGui.LogToFile(10, path);
+            draw();
+            ImGui.LogFinish();
+        });
+        return File.ReadAllText(path);
+    }
+
+    private void ClickUpdateAction(string label, Shell shell)
+    {
+        var notice = FindChild("update");
+        var center = notice.Pos + new Vector2(
+            notice.Size.X - Theme.Dp(16) - Widgets.ButtonWidth(label, small: true) / 2,
+            Theme.Dp(12) + Widgets.ButtonHeight(small: true) / 2);
+        Click(center, () => { shell.Draw(null); return 0; });
+    }
+
+    private static double Contrast(Vector4 foreground, Vector4 background)
+    {
+        static double Linear(float value) => value <= 0.04045 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4);
+        static double Luminance(Vector4 color) => 0.2126 * Linear(color.X) + 0.7152 * Linear(color.Y) + 0.0722 * Linear(color.Z);
+        var a = Luminance(foreground);
+        var b = Luminance(background);
+        return (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
+    }
+
+    private ImGuiWindowPtr FindChild(string name)
+    {
+        for (var i = 0; i < _context.Windows.Size; i++)
+        {
+            var window = _context.Windows[i];
+            var title = System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)window.Name);
+            if (window.Active && title is not null && title.Contains($"/{name}_", StringComparison.Ordinal))
+                return window;
+        }
+        throw new InvalidOperationException($"Child window '{name}' was not drawn.");
     }
 
     private static void InWindow(Action draw)

@@ -24,7 +24,7 @@ internal sealed class StreamPanel
     private const double SlideSeconds = 0.18;
     private static readonly string[] PlayingTabs = [PictureTab, QualityTab, DetailsTab];
     private static readonly string[] WatchingTabs = [PictureTab, DetailsTab];
-    private static readonly Vector4 Background = new(0.067f, 0.067f, 0.075f, 0.96f);
+    private static readonly Vector4 Background = Theme.WithAlpha(Theme.Surface, 0.96f);
 
     private readonly SettingsStore _settings;
     private StreamQuality _quality = new();

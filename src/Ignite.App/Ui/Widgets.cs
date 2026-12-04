@@ -19,12 +19,19 @@ internal static class Widgets
     /// <summary>Item width that fills the remaining space (ImGui's -FLT_MIN convention).</summary>
     public const float Fill = -1.17549435e-38f;
 
-    public static void Text(string text, float size = Theme.BodySize, Vector4? color = null, bool bold = false)
+    public static void Text(string text, float size = Theme.BodySize, Vector4? color = null, bool bold = false, bool wrap = true)
     {
         ImGui.PushFont(bold ? Theme.SemiBold : Theme.Regular, size);
         ImGui.PushStyleColor(ImGuiCol.Text, color ?? Theme.Text);
-        // TextWrapped takes a printf format, so a lone % would be swallowed.
-        ImGui.TextWrapped(text.Contains('%') ? text.Replace("%", "%%") : text);
+        if (wrap)
+        {
+            // TextWrapped takes a printf format, so a lone % would be swallowed.
+            ImGui.TextWrapped(text.Contains('%') ? text.Replace("%", "%%") : text);
+        }
+        else
+        {
+            ImGui.TextUnformatted(text);
+        }
         ImGui.PopStyleColor();
         ImGui.PopFont();
     }
@@ -77,7 +84,7 @@ internal static class Widgets
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0, ImGui.GetContentRegionAvail().X - width));
 
     /// <summary>A text button; <paramref name="small"/> ones sit in rows, notices and headers.</summary>
-    public static bool Button(string label, ButtonKind kind = ButtonKind.Secondary, float width = 0, bool enabled = true, bool small = false)
+    public static bool Button(string label, ButtonKind kind = ButtonKind.Secondary, float width = 0, bool enabled = true, bool small = false, float height = 0, float? textSize = null)
     {
         var (normal, hovered, active, text) = kind switch
         {
@@ -92,9 +99,9 @@ internal static class Widgets
         ImGui.PushStyleColor(ImGuiCol.Text, text);
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, small ? Theme.Dp(12, 9) : Theme.Dp(18, 12));
         ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, Theme.Dp(small ? 8 : 10));
-        ImGui.PushFont(Theme.SemiBold, small ? Theme.SmallSize : Theme.BodySize);
+        ImGui.PushFont(Theme.SemiBold, textSize ?? (small ? Theme.SmallSize : Theme.BodySize));
         ImGui.BeginDisabled(!enabled);
-        var clicked = ImGui.Button(label, new Vector2(width, 0));
+        var clicked = ImGui.Button(label, new Vector2(width, height));
         ImGui.EndDisabled();
         ImGui.PopFont();
         ImGui.PopStyleVar(2);
@@ -103,15 +110,15 @@ internal static class Widgets
     }
 
     /// <summary>The width <see cref="Button"/> needs for a label.</summary>
-    public static float ButtonWidth(string label, bool small = false)
+    public static float ButtonWidth(string label, bool small = false, float? textSize = null)
     {
-        ImGui.PushFont(Theme.SemiBold, small ? Theme.SmallSize : Theme.BodySize);
+        ImGui.PushFont(Theme.SemiBold, textSize ?? (small ? Theme.SmallSize : Theme.BodySize));
         var width = ImGui.CalcTextSize(label, true).X;
         ImGui.PopFont();
         return width + Theme.Dp(small ? 24 : 36);
     }
 
-    /// <summary>The height of a <see cref="Button"/>.</summary>
+    /// <summary>The default height of a <see cref="Button"/> without a custom height.</summary>
     public static float ButtonHeight(bool small = false) => Theme.Dp(small ? 32 : 40);
 
     /// <param name="active">Draws the button as pressed, for a toggle or the page that is open.</param>
@@ -266,7 +273,7 @@ internal static class Widgets
         var start = ImGui.GetCursorScreenPos();
         var drawList = ImGui.GetWindowDrawList();
         var inset = Theme.Dp(3);
-        drawList.AddRectFilled(start, start + size, ImGui.GetColorU32(Theme.Background), Theme.Dp(10));
+        drawList.AddRectFilled(start, start + size, ImGui.GetColorU32(Theme.SurfaceHover), Theme.Dp(10));
         drawList.AddRect(start, start + size, ImGui.GetColorU32(Theme.Border), Theme.Dp(10), ImDrawFlags.None, Theme.Dp(1));
 
         var itemSize = new Vector2((size.X - (inset * 2)) / items.Length, size.Y - (inset * 2));
@@ -474,11 +481,11 @@ internal static class Widgets
 
     public static void EndCard() => ImGui.EndChild();
 
-    /// <summary>Starts a transparent column of at most <paramref name="maxWidth"/> centered in the window.</summary>
-    public static void BeginColumn(string id, float maxWidth)
+    /// <summary>Starts a transparent column, optionally limited and centered in the window.</summary>
+    public static void BeginColumn(string id, float? maxWidth = null)
     {
         var available = ImGui.GetContentRegionAvail().X;
-        var width = MathF.Min(available, Theme.Dp(maxWidth));
+        var width = maxWidth is { } limit ? MathF.Min(available, Theme.Dp(limit)) : available;
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + ((available - width) / 2));
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
         ImGui.BeginChild(id, new Vector2(width, 0), ImGuiChildFlags.AutoResizeY, ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);

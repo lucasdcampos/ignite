@@ -40,6 +40,7 @@ internal static class Program
         Theme.LoadFonts(ImGui.GetIO());
         Theme.Apply(host.ContentScale);
         Logo.Load(host.Renderer);
+        ConsoleArt.Load(host.Renderer);
         services.Browser.Start();
         services.Updater.Start();
         using var presenter = new VideoPresenter(host.Renderer, host.D3D11Device);

@@ -210,7 +210,8 @@ internal sealed class StreamToolbar
             return;
         PlaceTooltip(x);
         ImGui.BeginTooltip();
-        Widgets.Text(text, Theme.SmallSize);
+        // Wrapped text would shrink an auto-sized tooltip to one character per line.
+        Widgets.Text(text, Theme.SmallSize, wrap: false);
         ImGui.EndTooltip();
     }
 
@@ -323,15 +324,15 @@ internal sealed class StreamToolbar
     {
         if (statistics is null)
         {
-            Widgets.Text("Measuring the connection...", Theme.SmallSize);
+            Widgets.Text("Measuring the connection...", Theme.SmallSize, wrap: false);
             return;
         }
 
         if (statistics.Quality != ConnectionQuality.Unknown)
-            Widgets.Text(DescribeQuality(statistics.Quality), Theme.SmallSize, bold: true);
-        Widgets.Text($"{statistics.Width} × {statistics.Height}  ·  {statistics.Fps:0} fps  ·  {statistics.VideoMbps:0.0} Mbps", Theme.SmallSize, Theme.TextMuted);
+            Widgets.Text(DescribeQuality(statistics.Quality), Theme.SmallSize, bold: true, wrap: false);
+        Widgets.Text($"{statistics.Width} × {statistics.Height}  ·  {statistics.Fps:0} fps  ·  {statistics.VideoMbps:0.0} Mbps", Theme.SmallSize, Theme.TextMuted, wrap: false);
         if (statistics.RttMs is { } rtt)
-            Widgets.Text($"{rtt} ms latency" + (statistics.PacketLossPercent is { } loss ? $"  ·  {loss:0.#} % packet loss" : ""), Theme.SmallSize, Theme.TextMuted);
-        Widgets.Text("Click for details", Theme.SmallSize, Theme.TextFaint);
+            Widgets.Text($"{rtt} ms latency" + (statistics.PacketLossPercent is { } loss ? $"  ·  {loss:0.#} % packet loss" : ""), Theme.SmallSize, Theme.TextMuted, wrap: false);
+        Widgets.Text("Click for details", Theme.SmallSize, Theme.TextFaint, wrap: false);
     }
 }

@@ -16,7 +16,7 @@ An open source PlayStation 5 Remote Play client for Windows and Linux, written i
 As simple as the official app (sign in, play), with real control over stream quality.
 
 <p align="center">
-  <img src="docs/images/home.png" alt="Ignite home screen with a PS5 ready to play">
+  <img src="docs/images/home.png" alt="Ignite Home demo with three PS5 consoles: in rest mode, ready to play, and offline">
 </p>
 
 ## Features
