@@ -31,3 +31,5 @@ dotnet_naming_style.underscore_camel.capitalization = camel_case
 
 [tests/**.cs]
 dotnet_diagnostic.CA1707.severity = none
+# Logging performance does not matter in tests.
+dotnet_diagnostic.CA1848.severity = none

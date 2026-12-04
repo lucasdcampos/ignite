@@ -38,7 +38,7 @@ src/
                       AV packet reassembly and FEC, controller feedback encoding,
                       SCE RUDP, hole punching (STUN, connectivity checks, punch messages),
                       RemotePlaySession (the whole connection sequence, LAN or internet).
-                      Depends on the BCL and Google.Protobuf only.
+                      Depends on the BCL, Google.Protobuf and the logging abstractions only.
   Ignite.Psn          PSN OAuth sign-in and account id retrieval, the Remote Play session API
                       and push notification channel (HTTP and WebSocket only).
   Ignite.Media        Video decoding (FFmpeg) and audio decoding (Opus). No windowing.
@@ -47,7 +47,7 @@ src/
                       Depends on the BCL and Ignite.Protocol (ports, subnet helpers) only.
   Ignite.Core         Settings and quality presets, registered consoles, PSN account,
                       console browser (continuous discovery), console sharing, internet
-                      connections, updates.
+                      connections, updates, the log file.
   Ignite.App          Executable "Ignite": SDL3 window, ImGui UI, video presentation, audio
                       output, gamepad/keyboard input, stream controller.
 tests/
@@ -473,6 +473,26 @@ there, since the runners have neither.
   screenshot and exits. Combined with `IGNITE_DATA_DIR` pointing at an empty directory it
   captures the first-run setup.
 
+## Diagnostics
+
+Connections fail in ways that only show on the user's network (NATs, firewalls, PSN errors),
+so Ignite keeps a log that can be attached to a bug report.
+
+- `Ignite.Core/Diagnostics/FileLog` writes `ignite.log` in the data directory and keeps the
+  previous run's as `ignite.previous.log`. Lines carry the time, level, the logging class and
+  the message. Debug and higher are written; past 4 MB only warnings and errors are. If the
+  file cannot be opened (another Ignite holds it) the app runs without a log.
+- The lower projects log through `Microsoft.Extensions.Logging.Abstractions` (`ILogger`, with
+  `[LoggerMessage]` source-generated methods) and default to `NullLogger`, so they stay free of
+  any logging backend. What is logged: start-up (version, OS, FFmpeg, renderer, refresh rate),
+  each connection step with its elapsed time, senkusha's results or why its defaults were used,
+  the hole punching candidates of both sides and the selected one, punch and PSN notification
+  types (debug), stream info, how the stream ended, failures with their exception, and
+  unhandled exceptions (`AppDomain.UnhandledException`, `TaskScheduler.UnobservedTaskException`).
+- Never logged: tokens, keys, PINs, passcodes or the account id.
+- Settings > Advanced has "Copy the log" (the last 256 KB to the clipboard) and "Open the log
+  folder".
+
 ## Configuration and storage
 
 Per-user application data directory (`%APPDATA%/Ignite` on Windows,
@@ -482,5 +502,7 @@ environment variable (handy to try the first-run setup without touching real dat
 - `settings.json`: stream quality (one of the Performance / Balanced / Quality presets or
   custom values), display options and whether the first-run setup was completed.
 - `consoles.json`: registered consoles (nickname, MAC, host id, regist key, RP key).
+- `ignite.log`, `ignite.previous.log`: the [diagnostics](#diagnostics) log of this run and the
+  previous one.
 - `account.json`: PSN account id and refresh token. Secrets are stored with the platform
   protection API where available (DPAPI on Windows; on Linux the files are readable only by the user).

@@ -1,5 +1,6 @@
 using Ignite.Core.Account;
 using Ignite.Core.Consoles;
+using Ignite.Core.Diagnostics;
 using Ignite.Core.Internet;
 using Ignite.Core.Settings;
 using Ignite.Core.Storage;
@@ -7,6 +8,7 @@ using Ignite.Core.Updates;
 using Ignite.Media;
 using Ignite.Protocol.Crypto;
 using Ignite.Psn;
+using Microsoft.Extensions.Logging;
 
 namespace Ignite.App;
 
@@ -18,12 +20,13 @@ internal sealed class AppServices : IAsyncDisposable
     public AppServices(AppPaths paths, IUpdateFeed updates)
     {
         Paths = paths;
+        Log = new FileLog(paths.LogFile);
         Updater = new AppUpdater(updates);
         Settings = new SettingsStore(Paths);
         Consoles = new ConsoleRegistry(Paths);
         Account = new AccountStore(Paths);
         Browser = new ConsoleBrowser(Consoles);
-        Internet = new InternetConnector(_http, PsnOptions, Account, Tables);
+        Internet = new InternetConnector(_http, PsnOptions, Account, Tables, Log);
 
         try
         {
@@ -31,11 +34,14 @@ internal sealed class AppServices : IAsyncDisposable
         }
         catch (Exception e) when (e is DllNotFoundException or NotSupportedException or EntryPointNotFoundException or InvalidOperationException)
         {
+            Log.CreateLogger<AppServices>().FfmpegFailed(e);
             StartupProblems.Add($"FFmpeg could not be loaded: {e.Message} Reinstall Ignite or set the FFmpeg folder in Settings > Advanced.");
         }
     }
 
     public AppPaths Paths { get; }
+
+    public FileLog Log { get; }
 
     public SettingsStore Settings { get; }
 
@@ -65,11 +71,12 @@ internal sealed class AppServices : IAsyncDisposable
     /// </summary>
     public bool NeedsSetup => !Settings.Current.SetupCompleted && (Account.AccountId is null || Consoles.Consoles.Count == 0);
 
-    public ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         Sharing.Dispose();
         Updater.Dispose();
         _http.Dispose();
-        return Browser.DisposeAsync();
+        await Browser.DisposeAsync();
+        Log.Dispose();
     }
 }

@@ -17,6 +17,8 @@ public sealed class AppPaths
 
     public string AccountFile => Path.Combine(DataDirectory, "account.json");
 
+    public string LogFile => Path.Combine(DataDirectory, "ignite.log");
+
     /// <summary>Overrides the data directory, for example to try the first-run setup without losing data.</summary>
     public const string DataDirectoryVariable = "IGNITE_DATA_DIR";
 

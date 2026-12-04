@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Ignite.Core.Account;
 using Ignite.Protocol;
 using Ignite.Protocol.Crypto;
@@ -6,6 +7,8 @@ using Ignite.Protocol.Session;
 using Ignite.Protocol.Stream;
 using Ignite.Psn;
 using Ignite.Psn.RemotePlay;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Ignite.Core.Internet;
 
@@ -13,7 +16,7 @@ namespace Ignite.Core.Internet;
 /// Connects to a console over the internet: PSN introduces the two sides, both punch UDP
 /// paths through their NATs, then the session runs over those paths (docs/architecture.md#internet-connection).
 /// </summary>
-public sealed class InternetConnector
+public sealed partial class InternetConnector
 {
     private readonly PsnAuthClient _auth;
     private readonly PsnRemotePlayApi _api;
@@ -21,11 +24,14 @@ public sealed class InternetConnector
     private readonly RpCryptTables _tables;
     private readonly Func<string, string, CancellationToken, Task<IPsnPushChannel>> _connectPush;
     private readonly PathPuncher _puncher;
+    private readonly ILoggerFactory _log;
+    private readonly ILogger _logger;
 
-    public InternetConnector(HttpClient http, PsnOAuthOptions options, AccountStore account, RpCryptTables tables)
+    public InternetConnector(HttpClient http, PsnOAuthOptions options, AccountStore account, RpCryptTables tables, ILoggerFactory? log = null)
         : this(new PsnAuthClient(http, options), new PsnRemotePlayApi(http), account, tables,
             async (fqdn, token, cancellationToken) => await PsnPushChannel.ConnectAsync(fqdn, token, cancellationToken),
-            new PathPuncher())
+            new PathPuncher((log ?? NullLoggerFactory.Instance).CreateLogger<PathPuncher>()),
+            log)
     {
     }
 
@@ -35,8 +41,11 @@ public sealed class InternetConnector
         AccountStore account,
         RpCryptTables tables,
         Func<string, string, CancellationToken, Task<IPsnPushChannel>> connectPush,
-        PathPuncher puncher)
+        PathPuncher puncher,
+        ILoggerFactory? log = null)
     {
+        _log = log ?? NullLoggerFactory.Instance;
+        _logger = _log.CreateLogger<InternetConnector>();
         _auth = auth;
         _api = api;
         _account = account;
@@ -60,26 +69,34 @@ public sealed class InternetConnector
         Action<string> progress,
         CancellationToken cancellationToken = default)
     {
-        progress("Signing in to PSN...");
+        var clock = Stopwatch.StartNew();
+        void Step(string message)
+        {
+            LogStep(_logger, message, clock.ElapsedMilliseconds);
+            progress(message);
+        }
+
+        LogConnecting(_logger, console.Name);
+        Step("Signing in to PSN...");
         var token = await AccessTokenAsync(cancellationToken);
         var push = await _connectPush(await _api.GetPushServerAsync(token, cancellationToken), token, cancellationToken);
-        var psn = await PsnRemotePlaySession.OpenAsync(_api, push, token, cancellationToken);
-        var signaling = new InternetSignaling(psn);
+        var psn = await PsnRemotePlaySession.OpenAsync(_api, push, token, _log.CreateLogger<PsnRemotePlaySession>(), cancellationToken);
+        var signaling = new InternetSignaling(psn, _log.CreateLogger<PunchSession>());
         try
         {
-            progress($"Asking {console.Name} to join...");
+            Step($"Asking {console.Name} to join...");
             var keys = await psn.StartAsync(console.Duid, cancellationToken);
 
-            progress($"Opening a path to {console.Name}...");
+            Step($"Opening a path to {console.Name}...");
             var ctrl = await _puncher.PunchAsync(signaling.Punch, cancellationToken);
 
-            progress($"Connecting to {console.Name}...");
+            Step($"Connecting to {console.Name}...");
             var paths = new InternetPaths(
                 ctrl,
                 new PsnRegistrationKeys(keys.Data1, keys.Data2, keys.CustomData1),
                 token => _puncher.PunchAsync(signaling.Punch, token),
                 signaling);
-            return await RemotePlaySession.ConnectOverInternetAsync(_tables, PsnAccountId.FromUserId(psn.AccountId), paths, options, sink, passcodeProvider, cancellationToken);
+            return await RemotePlaySession.ConnectOverInternetAsync(_tables, PsnAccountId.FromUserId(psn.AccountId), paths, options, sink, passcodeProvider, _log.CreateLogger<RemotePlaySession>(), cancellationToken);
         }
         catch
         {
@@ -98,15 +115,21 @@ public sealed class InternetConnector
         return tokens.AccessToken;
     }
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Connecting to {Console} over the internet")]
+    private static partial void LogConnecting(ILogger logger, string console);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Step} ({Milliseconds} ms)")]
+    private static partial void LogStep(ILogger logger, string step, long milliseconds);
+
     /// <summary>The PSN session and its punch messages, kept until the stream ends.</summary>
     private sealed class InternetSignaling : IPunchSignaling, IAsyncDisposable
     {
         private readonly PsnRemotePlaySession _psn;
 
-        public InternetSignaling(PsnRemotePlaySession psn)
+        public InternetSignaling(PsnRemotePlaySession psn, ILogger logger)
         {
             _psn = psn;
-            Punch = new PunchSession(this, psn.AccountId);
+            Punch = new PunchSession(this, psn.AccountId, logger);
         }
 
         public PunchSession Punch { get; }

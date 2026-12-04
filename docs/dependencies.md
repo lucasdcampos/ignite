@@ -28,6 +28,7 @@ The public OAuth client id/secret of the official Remote Play app are built in
 | FFmpeg.AutoGen | 9.0.1.1 | FFmpeg bindings | LGPL-3.0 | Used unmodified as a separate assembly; ship it replaceable with its license |
 | FFmpeg shared libraries (native) | 9.0.2 (avcodec-63), BtbN `lgpl-shared` build | Video decoding | LGPL-2.1+ | Downloaded by `build/Ffmpeg.targets` from a pinned BtbN/FFmpeg-Builds release, verified by SHA-256 and copied next to the executable with `ffmpeg-LICENSE.txt`. The libraries stay dynamically linked and replaceable. When updating, change the release, build name and both hashes together; the libavcodec major version must match FFmpeg.AutoGen. |
 | Concentus | 2.2.3 | Opus decoding (managed) | BSD-3-Clause | |
+| Microsoft.Extensions.Logging.Abstractions | 10.0.0 | `ILogger` and the `[LoggerMessage]` source generator for the log | MIT | Interfaces only; the file logger is Ignite's own (`FileLog`) |
 | xUnit, Microsoft.NET.Test.Sdk, coverlet | see `Directory.Packages.props` | Tests | Apache-2.0 / MIT | Test only |
 
 | Hexa.NET.SDL3 | 1.2.17 | SDL3 bindings and native SDL3 binaries | MIT (bindings), zlib (SDL3) | |

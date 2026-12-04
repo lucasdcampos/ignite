@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using System.Threading.Channels;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Ignite.Psn.RemotePlay;
 
@@ -10,7 +12,7 @@ public sealed record PsnSessionKeys(byte[] Data1, byte[] Data2, byte[] CustomDat
 /// One Remote Play session on PSN: it introduces the client to a console and carries the
 /// session messages of hole punching (docs/protocol/15-psn-session.md).
 /// </summary>
-public sealed class PsnRemotePlaySession : IAsyncDisposable
+public sealed partial class PsnRemotePlaySession : IAsyncDisposable
 {
     private const int KeySize = 16;
     private const int MaxCustomData1Extra = 4;
@@ -25,13 +27,15 @@ public sealed class PsnRemotePlaySession : IAsyncDisposable
     private readonly Channel<string> _messages = Channel.CreateUnbounded<string>();
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _pump;
+    private readonly ILogger _logger;
     private string? _consoleDuid;
 
-    private PsnRemotePlaySession(PsnRemotePlayApi api, IPsnPushChannel push, string accessToken)
+    private PsnRemotePlaySession(PsnRemotePlayApi api, IPsnPushChannel push, string accessToken, ILogger? logger)
     {
         _api = api;
         _push = push;
         _accessToken = accessToken;
+        _logger = logger ?? NullLogger.Instance;
         _pump = Task.Run(() => PumpAsync(_stop.Token));
     }
 
@@ -40,9 +44,9 @@ public sealed class PsnRemotePlaySession : IAsyncDisposable
     public long AccountId { get; private set; }
 
     /// <summary>Creates a session bound to <paramref name="push"/>, which the session then owns.</summary>
-    public static async Task<PsnRemotePlaySession> OpenAsync(PsnRemotePlayApi api, IPsnPushChannel push, string accessToken, CancellationToken cancellationToken = default)
+    public static async Task<PsnRemotePlaySession> OpenAsync(PsnRemotePlayApi api, IPsnPushChannel push, string accessToken, ILogger? logger = null, CancellationToken cancellationToken = default)
     {
-        var session = new PsnRemotePlaySession(api, push, accessToken);
+        var session = new PsnRemotePlaySession(api, push, accessToken, logger);
         try
         {
             (session.SessionId, session.AccountId) = await api.CreateSessionAsync(accessToken, Guid.NewGuid().ToString(), cancellationToken);
@@ -121,6 +125,12 @@ public sealed class PsnRemotePlaySession : IAsyncDisposable
         _stop.Dispose();
     }
 
+    [LoggerMessage(Level = LogLevel.Debug, Message = "PSN notification {DataType}")]
+    private static partial void LogNotification(ILogger logger, string dataType);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The PSN push notification channel failed")]
+    private static partial void LogPushFailed(ILogger logger, Exception error);
+
     internal static byte[]? DecodeCustomData1(string? value)
     {
         try
@@ -182,6 +192,7 @@ public sealed class PsnRemotePlaySession : IAsyncDisposable
             while (true)
             {
                 var notification = await _push.ReceiveAsync(cancellationToken);
+                LogNotification(_logger, notification.DataType);
                 if (notification.DataType == PsnNotification.SessionMessageCreated)
                 {
                     if (MessageBody(notification) is { } body)
@@ -195,6 +206,7 @@ public sealed class PsnRemotePlaySession : IAsyncDisposable
         }
         catch (Exception e) when (!cancellationToken.IsCancellationRequested)
         {
+            LogPushFailed(_logger, e);
             _notifications.Writer.TryComplete(e);
             _messages.Writer.TryComplete(e);
         }

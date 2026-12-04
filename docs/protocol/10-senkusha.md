@@ -24,7 +24,8 @@ to port 9297, and that socket stays open afterwards for the stream connection
 6. `DISCONNECT`, close.
 
 Each wait times out after 5 s. If the probe fails, falling back to `mtu = 1454` and
-`rtt = 1 ms` is reasonable on a LAN.
+`rtt = 1 ms` is reasonable on a LAN. Over the internet Ignite falls back to `rtt = 30 ms`,
+a typical internet round trip, with the same MTU.
 
 ## Messages
 

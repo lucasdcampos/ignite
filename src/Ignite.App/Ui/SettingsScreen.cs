@@ -1,5 +1,6 @@
 using System.Numerics;
 using Hexa.NET.ImGui;
+using Ignite.App.Platform;
 using Ignite.Core.Settings;
 
 namespace Ignite.App.Ui;
@@ -11,7 +12,10 @@ internal sealed class SettingsScreen
     private readonly SignInPanel _signIn;
     private readonly ForgetConsoleDialog _forget;
     private bool _showCustom;
+    private const int MaxCopiedLogChars = 256 * 1024;
+
     private bool _showAdvanced;
+    private bool _logCopied;
 
     public SettingsScreen(AppServices services, SignInPanel signIn, ForgetConsoleDialog forget)
     {
@@ -183,6 +187,7 @@ internal sealed class SettingsScreen
         Widgets.Space(4);
         if (Widgets.Button("Run the setup again"))
             SetupRequested?.Invoke();
+        DrawDiagnostics();
 
         if (changed)
         {
@@ -192,6 +197,25 @@ internal sealed class SettingsScreen
                 FfmpegPath = string.IsNullOrWhiteSpace(ffmpegPath) ? null : ffmpegPath.Trim(),
             });
         }
+    }
+
+    /// <summary>The log helps when reporting a problem (docs/architecture.md#diagnostics).</summary>
+    private void DrawDiagnostics()
+    {
+        Widgets.Space(8);
+        Widgets.Label("Reporting a problem");
+        Widgets.Text("The log records each connection step. Attach it to a bug report; it contains no passwords or keys.", Theme.SmallSize, Theme.TextFaint);
+        if (Widgets.Button($"{Icons.Clipboard}  Copy the log"))
+        {
+            SdlHost.SetClipboardText(_services.Log.ReadTail(MaxCopiedLogChars));
+            _logCopied = true;
+        }
+
+        ImGui.SameLine();
+        if (Widgets.Button($"{Icons.ExternalLink}  Open the log folder", ButtonKind.Ghost))
+            SdlHost.OpenUrl(new Uri(_services.Paths.DataDirectory + Path.DirectorySeparatorChar).AbsoluteUri);
+        if (_logCopied)
+            Widgets.Text($"{Icons.CircleCheck}  Copied.", Theme.SmallSize, Theme.Success);
     }
 
     private void Save(AppSettings settings) => _services.Settings.Save(settings);

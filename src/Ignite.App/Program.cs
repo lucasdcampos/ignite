@@ -1,4 +1,5 @@
 using System.Net;
+using System.Runtime.InteropServices;
 using Hexa.NET.ImGui;
 using Hexa.NET.SDL3;
 using Ignite.App.Audio;
@@ -11,6 +12,7 @@ using Ignite.Core.Consoles;
 using Ignite.Core.Storage;
 using Ignite.Core.Updates;
 using Ignite.Protocol.Input;
+using Microsoft.Extensions.Logging;
 using Velopack;
 
 namespace Ignite.App;
@@ -25,11 +27,21 @@ internal static class Program
         // First thing: the installer and the updater start the app with their own arguments, and
         // an update downloaded during an earlier run is applied here. vpk pack checks for this call.
         VelopackApp.Build().Run();
+        var services = new AppServices(AppPaths.Default(), new VelopackUpdateFeed());
+        var log = services.Log.CreateLogger(nameof(Program));
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => log.Crashed(e.ExceptionObject as Exception);
+        TaskScheduler.UnobservedTaskException += (_, e) => log.UnobservedTask(e.Exception);
+        log.Started(
+            services.Updater.CurrentVersion ?? "dev",
+            RuntimeInformation.OSDescription,
+            RuntimeInformation.OSArchitecture,
+            Environment.Version,
+            services.FfmpegVersion ?? "not loaded");
         using var host = new SdlHost("Ignite", 1280, 800);
+        log.Display(host.RendererName, host.RefreshRate, host.ContentScale);
         Theme.LoadFonts(ImGui.GetIO());
         Theme.Apply(host.ContentScale);
         Logo.Load(host.Renderer);
-        var services = new AppServices(AppPaths.Default(), new VelopackUpdateFeed());
         services.Browser.Start();
         services.Updater.Start();
         using var presenter = new VideoPresenter(host.Renderer, host.D3D11Device);
@@ -50,7 +62,7 @@ internal static class Program
             gamepad.ResetFeedback();
             haptics.SetEnabled(false);
             presenter.Clear();
-            stream = new StreamController(presenter, haptics);
+            stream = new StreamController(presenter, haptics, services.Log.CreateLogger<StreamController>());
             start(stream, gamepad.IsDualSense || !gamepad.Connected, restart);
             restartPlaying = () => StartStream(start, restart: true);
             if (restart)
@@ -65,7 +77,7 @@ internal static class Program
             gamepad.ResetFeedback();
             haptics.SetEnabled(false);
             presenter.Clear();
-            stream = new StreamController(presenter, haptics);
+            stream = new StreamController(presenter, haptics, services.Log.CreateLogger<StreamController>());
             stream.Watch(session, consoleName, services.Settings.Current);
             restartPlaying = null;
             fullscreen = services.Settings.Current.Fullscreen;

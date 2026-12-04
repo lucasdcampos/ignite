@@ -137,7 +137,7 @@ public class PsnRemotePlayTests
             return new HttpResponseMessage(HttpStatusCode.OK);
         });
 
-        var session = await PsnRemotePlaySession.OpenAsync(api, push, Token, timeout.Token);
+        var session = await PsnRemotePlaySession.OpenAsync(api, push, Token, cancellationToken: timeout.Token);
         Assert.Equal((SessionId, 42L), (session.SessionId, session.AccountId));
 
         var keys = await session.StartAsync(ConsoleDuid, timeout.Token);

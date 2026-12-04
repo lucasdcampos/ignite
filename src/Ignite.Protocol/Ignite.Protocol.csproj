@@ -6,6 +6,7 @@
 
   <ItemGroup>
     <PackageReference Include="Google.Protobuf" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     <PackageReference Include="Grpc.Tools" PrivateAssets="all" />
   </ItemGroup>
 

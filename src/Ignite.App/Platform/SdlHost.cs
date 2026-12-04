@@ -148,6 +148,8 @@ internal sealed unsafe class SdlHost : IDisposable
 
     public static void OpenUrl(string url) => SDL.OpenURL(url);
 
+    public static void SetClipboardText(string text) => SDL.SetClipboardText(text);
+
     public static string? ClipboardText()
     {
         var text = SDL.GetClipboardText();

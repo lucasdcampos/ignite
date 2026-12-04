@@ -12,6 +12,7 @@
     <PackageVersion Include="Hexa.NET.ImGui.Backends" Version="1.0.18" />
     <PackageVersion Include="Hexa.NET.ImGui.Backends.SDL3" Version="1.0.18" />
     <PackageVersion Include="Hexa.NET.SDL3" Version="1.2.17" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.0" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
     <PackageVersion Include="Velopack" Version="1.2.161" />

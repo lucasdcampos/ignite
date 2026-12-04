@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Ignite.Protocol.Punch;
 
@@ -11,7 +13,7 @@ public sealed record PunchedPath(Socket Socket, IPEndPoint Console, IPAddress Lo
 /// Negotiates one UDP path with the console: OFFER, connectivity checks, ACCEPT
 /// (docs/protocol/16-hole-punching.md#per-path-exchange).
 /// </summary>
-public sealed class PathPuncher
+public sealed partial class PathPuncher
 {
     private const int OfferNatType = 2;
     private const int MaxCheckRounds = 20;
@@ -24,16 +26,18 @@ public sealed class PathPuncher
 
     private readonly IReadOnlyList<DnsEndPoint> _stunServers;
     private readonly Func<IPAddress> _localAddress;
+    private readonly ILogger _logger;
 
-    public PathPuncher()
-        : this(StunClient.DefaultServers, LocalRoute.Address)
+    public PathPuncher(ILogger? logger = null)
+        : this(StunClient.DefaultServers, LocalRoute.Address, logger)
     {
     }
 
-    internal PathPuncher(IReadOnlyList<DnsEndPoint> stunServers, Func<IPAddress> localAddress)
+    internal PathPuncher(IReadOnlyList<DnsEndPoint> stunServers, Func<IPAddress> localAddress, ILogger? logger = null)
     {
         _stunServers = stunServers;
         _localAddress = localAddress;
+        _logger = logger ?? NullLogger.Instance;
     }
 
     public async Task<PunchedPath> PunchAsync(PunchSession session, CancellationToken cancellationToken = default)
@@ -42,9 +46,11 @@ public sealed class PathPuncher
         try
         {
             var local = await GatherCandidatesAsync(socket, cancellationToken);
+            LogClientCandidates(_logger, new CandidateList(local.All));
 
             var offer = await session.WaitForAsync(m => m.Action == PunchAction.Offer && m.Request is not null, MessageTimeout, "a connection offer", cancellationToken);
             var consoleRequest = offer.Request!;
+            LogConsoleCandidates(_logger, new CandidateList(consoleRequest.Candidates));
             var ids = new PunchIds(session.ClientHashedId, session.ClientSid, consoleRequest.LocalHashedId, (ushort)consoleRequest.Sid);
 
             var offerId = session.NextRequestId();
@@ -52,7 +58,18 @@ public sealed class PathPuncher
                 new ConnectionRequest(session.ClientSid, consoleRequest.Sid, OfferNatType, local.All, session.ClientHashedId)), cancellationToken);
             await session.WaitForAsync(m => m.Action == PunchAction.Result && m.RequestId == offerId, MessageTimeout, "the acknowledgement of the offer", cancellationToken);
 
-            var selected = await CheckCandidatesAsync(socket, ids, consoleRequest.Candidates, cancellationToken);
+            PunchCandidate selected;
+            try
+            {
+                selected = await CheckCandidatesAsync(socket, ids, consoleRequest.Candidates, cancellationToken);
+            }
+            catch (RemotePlayException e) when (e.Error == RemotePlayError.NatTraversalFailed)
+            {
+                LogNoAnswer(_logger);
+                throw;
+            }
+
+            LogSelected(_logger, selected.Type, selected.EndPoint);
             await socket.ConnectAsync(selected.EndPoint, cancellationToken);
 
             using var accepted = new CancellationTokenSource();
@@ -198,6 +215,18 @@ public sealed class PathPuncher
         }
     }
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Client candidates: {Candidates}")]
+    private static partial void LogClientCandidates(ILogger logger, CandidateList candidates);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Console candidates: {Candidates}")]
+    private static partial void LogConsoleCandidates(ILogger logger, CandidateList candidates);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "No console candidate answered the connectivity checks")]
+    private static partial void LogNoAnswer(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Selected console candidate {Type} {EndPoint}")]
+    private static partial void LogSelected(ILogger logger, CandidateType type, IPEndPoint endPoint);
+
     private static async Task SendToAsync(Socket socket, byte[] datagram, IPEndPoint target, CancellationToken cancellationToken)
     {
         try
@@ -235,6 +264,12 @@ public sealed class PathPuncher
         var bytes = address.GetAddressBytes();
         return address.AddressFamily == AddressFamily.InterNetwork
             && (bytes[0] == 10 || (bytes[0] == 172 && bytes[1] is >= 16 and < 32) || (bytes[0] == 192 && bytes[1] == 168));
+    }
+
+    /// <summary>Formats candidates for the log only when the line is written.</summary>
+    private readonly record struct CandidateList(IEnumerable<PunchCandidate> Candidates)
+    {
+        public override string ToString() => string.Join(", ", Candidates.Select(c => $"{c.Type} {c.EndPoint}"));
     }
 
     internal sealed record LocalCandidates(IReadOnlyList<PunchCandidate> All, PunchCandidate Local, PunchCandidate Static);

@@ -17,6 +17,7 @@ using Ignite.Protocol.Stream;
 using Ignite.Psn;
 using Ignite.Psn.RemotePlay;
 using Ignite.Relay;
+using Microsoft.Extensions.Logging;
 
 namespace Ignite.App.Streaming;
 
@@ -54,6 +55,7 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
 
     private readonly VideoPresenter _presenter;
     private readonly HapticsOutput _haptics;
+    private readonly ILogger _logger;
     private readonly Channel<(byte[] Frame, byte[]? Header)> _frames =
         Channel.CreateBounded<(byte[], byte[]?)>(new BoundedChannelOptions(8) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
     private readonly CancellationTokenSource _stop = new();
@@ -78,10 +80,11 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
     private long _bytesAtLastStats;
     private StreamStatistics? _statistics;
 
-    public StreamController(VideoPresenter presenter, HapticsOutput haptics)
+    public StreamController(VideoPresenter presenter, HapticsOutput haptics, ILogger logger)
     {
         _presenter = presenter;
         _haptics = haptics;
+        _logger = logger;
     }
 
     public StreamState State { get; private set; }
@@ -110,12 +113,17 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
     public void Start(RpCryptTables tables, IPAddress address, StoredConsole console, AppSettings settings, bool dualSense, bool restart = false)
     {
         var options = Prepare(settings, dualSense, restart ? "Applying the new settings..." : $"Connecting to {console.Nickname}...");
+        _logger.ConnectingLocally(console.Nickname, address, options);
         _ = Task.Run(() => ConnectAsync(
             token => ConnectRetry.WhileInUseAsync(
-                retryToken => RemotePlaySession.ConnectAsync(tables, address, console.ToCredentials(), options, this, RequestPasscodeAsync, retryToken),
+                retryToken => RemotePlaySession.ConnectAsync(tables, address, console.ToCredentials(), options, this, RequestPasscodeAsync, _logger, retryToken),
                 InUseTimeout,
                 InUseRetryInterval,
-                () => Message = "Waiting for your PS5 to become available...",
+                () =>
+                {
+                    _logger.RetryingInUse();
+                    Message = "Waiting for your PS5 to become available...";
+                },
                 token),
             options,
             address));
@@ -125,6 +133,7 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
     public void StartOverInternet(InternetConnector connector, PsnConsole console, AppSettings settings, bool dualSense, bool restart = false)
     {
         var options = Prepare(settings, dualSense, restart ? "Applying the new settings..." : $"Connecting to {console.Name} over the internet...");
+        _logger.Requested(options);
         _ = Task.Run(() => ConnectAsync(
             token => connector.ConnectAsync(console, options, this, RequestPasscodeAsync, step => Message = step, token),
             options,
@@ -144,6 +153,7 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
     /// <summary>Shows a friend's session of the shared console, without taking part in it.</summary>
     public void Watch(IRelayedSession session, string consoleName, AppSettings settings)
     {
+        _logger.Watching(session.Client);
         Watching = true;
         State = StreamState.Connecting;
         Message = $"Waiting for the picture from {consoleName}...";
@@ -230,6 +240,7 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
     {
         // Sharing the renderer's single-threaded device means decoding on the render thread.
         _decodeOnRenderThread = _hardwareDecoding && _presenter.SharedDevice != 0;
+        _logger.StreamInfo(new AppLog.ProfileList(profiles), audio.Channels, audio.SampleRate);
         if (!_decodeOnRenderThread)
             _decoder = new VideoDecoder(_codec, new VideoDecoderOptions(_hardwareDecoding ? HardwareAcceleration.Auto : HardwareAcceleration.None));
         var channels = audio.Channels is >= 1 and <= 8 ? audio.Channels : 2;
@@ -288,6 +299,7 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
 
     void IStreamSink.OnDisconnected(string reason)
     {
+        _logger.Disconnected(reason);
         if (!IsStopping)
             Message = StreamEndMessages.ForDisconnect(reason);
     }
@@ -298,19 +310,23 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
         try
         {
             _session = await connect(_stop.Token);
+            _logger.Streaming(_session.Network.RttMilliseconds);
             State = StreamState.Streaming;
             Message = null;
             var stream = _session.Stream;
             if (spectatorHost is not null)
                 _spectators = SpectatorLink.Start(new IPEndPoint(spectatorHost, SpectatorLink.Port), options.Codec, stream.ExportConsoleKey(), stream.RequestKeyFrameAsync);
             var reason = await _session.WaitForEndAsync();
+            _logger.StreamEnded(reason);
             Message ??= StreamEndMessages.ForEnd(reason);
         }
         catch (OperationCanceledException)
         {
+            _logger.Cancelled();
         }
         catch (Exception e) when (e is RemotePlayException or PsnException or HttpRequestException or IOException or System.Net.Sockets.SocketException or InvalidOperationException or System.Security.Cryptography.CryptographicException)
         {
+            _logger.ConnectionFailed(e);
             Message = StreamEndMessages.ForFailure(e);
         }
 
