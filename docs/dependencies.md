@@ -25,12 +25,11 @@ The public OAuth client id/secret of the official Remote Play app are built in
 | .NET 10 BCL | 10.0 | Runtime, sockets, crypto | MIT | |
 | Google.Protobuf | 3.36.2 | Protobuf runtime | BSD-3-Clause | |
 | Grpc.Tools (build only) | 2.85.0 | `.proto` code generation | Apache-2.0 | Not redistributed |
-| FFmpeg.AutoGen | 9.0.1.1 | FFmpeg bindings | LGPL-3.0 | Used unmodified as a separate assembly; ship it replaceable with its license |
+| FFmpeg.AutoGen | 9.0.1.1 | FFmpeg bindings | MIT | The package's own LICENSE.txt is MIT since version 7 |
 | FFmpeg shared libraries (native) | 9.0.2 (avcodec-63), BtbN `lgpl-shared` build | Video decoding | LGPL-2.1+ | Downloaded by `build/Ffmpeg.targets` from a pinned BtbN/FFmpeg-Builds release, verified by SHA-256 and copied next to the executable with `ffmpeg-LICENSE.txt`. The libraries stay dynamically linked and replaceable. When updating, change the release, build name and both hashes together; the libavcodec major version must match FFmpeg.AutoGen. |
 | Concentus | 2.2.3 | Opus decoding (managed) | BSD-3-Clause | |
 | Microsoft.Extensions.Logging.Abstractions | 10.0.0 | `ILogger` and the `[LoggerMessage]` source generator for the log | MIT | Interfaces only; the file logger is Ignite's own (`FileLog`) |
 | xUnit, Microsoft.NET.Test.Sdk, coverlet | see `Directory.Packages.props` | Tests | Apache-2.0 / MIT | Test only |
-
 | Hexa.NET.SDL3 | 1.2.17 | SDL3 bindings and native SDL3 binaries | MIT (bindings), zlib (SDL3) | |
 | Hexa.NET.ImGui | 2.2.9 | Dear ImGui bindings and native cimgui | MIT | |
 | Hexa.NET.ImGui.Backends, .Backends.SDL3 | 1.0.18 | ImGui SDL3 platform and SDL_Renderer backends | MIT | |
@@ -56,5 +55,6 @@ skipped when no FFmpeg is found.
   Font License 1.1, which allows bundling with any software as long as the license is shipped.
 - LGPL is acceptable only for native libraries linked dynamically and replaceable by the user.
 - GPL and AGPL dependencies are not allowed.
-- Add a row here in the same change that adds a dependency, and update `THIRD-PARTY-NOTICES.md`
-  once the first redistributed dependency is added.
+- Add a row here in the same change that adds a dependency, and a row (with its copyright line)
+  to `THIRD-PARTY-NOTICES.md` when the dependency is redistributed. The app copies that file and
+  `LICENSE` next to the executable.

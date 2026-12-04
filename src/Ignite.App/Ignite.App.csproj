@@ -32,6 +32,8 @@
     <EmbeddedResource Include="Assets/Images/*.png" LogicalName="Ignite.App.Assets.Images.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Video/Shaders/*.hlsl" LogicalName="Ignite.App.Video.Shaders.%(Filename)%(Extension)" />
     <None Include="Assets/Fonts/*-LICENSE.txt" Link="licenses/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <Import Project="../../build/Ffmpeg.targets" />
