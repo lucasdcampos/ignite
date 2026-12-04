@@ -446,6 +446,21 @@ restarting, and came back as 0.0.3 on the next start. The workflow published v0.
 `Ignite-linux-x64.AppImage`, the full packages and `releases.<channel>.json`). Not yet
 verified: running the AppImage on Linux, and an update between two GitHub releases.
 
+## Website
+
+`site/` is a single static page (HTML and CSS, no build step) published to GitHub Pages at
+https://lucasdcampos.github.io/ignite/ by `.github/workflows/pages.yml` whenever it changes on
+`main`. Only that folder is deployed; `docs/` is not a Pages source because Jekyll would turn
+the protocol documents into public pages. The repository's Pages source must be set to
+"GitHub Actions".
+
+- The page is served under `/ignite/`, so every link to its own files is relative.
+- Images are copies (the 256 px app icon, the 32 px icon as favicon, `docs/images/home.png`),
+  because Pages only serves what is inside `site/`.
+- The download buttons point at `releases/latest/download/<file>`, which relies on the release
+  file names staying free of the version (see the channel note above). Renaming a release file
+  breaks those links.
+
 ## Testing approach
 
 `.github/workflows/ci.yml` builds with warnings as errors and runs every test on Windows and
