@@ -71,7 +71,7 @@ public sealed class PsnAuthClient
             ["code"] = code,
             ["scope"] = PsnOAuthOptions.Scope,
             ["redirect_uri"] = PsnOAuthOptions.RedirectUri,
-        }, cancellationToken);
+        }, refreshing: false, cancellationToken);
 
     public Task<PsnTokens> RefreshAsync(string refreshToken, CancellationToken cancellationToken = default) =>
         RequestTokensAsync(new Dictionary<string, string>
@@ -80,7 +80,7 @@ public sealed class PsnAuthClient
             ["refresh_token"] = refreshToken,
             ["scope"] = PsnOAuthOptions.Scope,
             ["redirect_uri"] = PsnOAuthOptions.RedirectUri,
-        }, cancellationToken);
+        }, refreshing: true, cancellationToken);
 
     /// <summary>Returns the numeric PSN user id; Remote Play uses it as the account id.</summary>
     public async Task<long> GetUserIdAsync(string accessToken, CancellationToken cancellationToken = default)
@@ -88,7 +88,7 @@ public sealed class PsnAuthClient
         using var request = new HttpRequestMessage(HttpMethod.Get, $"{PsnOAuthOptions.TokenEndpoint}/{Uri.EscapeDataString(accessToken)}");
         request.Headers.Authorization = BasicAuthorization();
         using var response = await _http.SendAsync(request, cancellationToken);
-        await EnsureSuccessAsync(response, cancellationToken);
+        await EnsureSuccessAsync(response, refreshing: false, cancellationToken);
 
         var info = await response.Content.ReadFromJsonAsync<TokenInfo>(cancellationToken)
             ?? throw new PsnException("Empty account response.");
@@ -97,7 +97,7 @@ public sealed class PsnAuthClient
         return userId;
     }
 
-    private async Task<PsnTokens> RequestTokensAsync(Dictionary<string, string> form, CancellationToken cancellationToken)
+    private async Task<PsnTokens> RequestTokensAsync(Dictionary<string, string> form, bool refreshing, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, PsnOAuthOptions.TokenEndpoint)
         {
@@ -105,7 +105,7 @@ public sealed class PsnAuthClient
         };
         request.Headers.Authorization = BasicAuthorization();
         using var response = await _http.SendAsync(request, cancellationToken);
-        await EnsureSuccessAsync(response, cancellationToken);
+        await EnsureSuccessAsync(response, refreshing, cancellationToken);
 
         var token = await response.Content.ReadFromJsonAsync<TokenResponse>(cancellationToken);
         if (string.IsNullOrEmpty(token?.AccessToken))
@@ -121,12 +121,14 @@ public sealed class PsnAuthClient
         return new AuthenticationHeaderValue("Basic", credentials);
     }
 
-    private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    // The token endpoint answers 400 (invalid_grant) or 401 to a refresh token PSN no longer accepts.
+    private static async Task EnsureSuccessAsync(HttpResponseMessage response, bool refreshing, CancellationToken cancellationToken)
     {
         if (response.IsSuccessStatusCode)
             return;
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
-        throw new PsnException($"PSN request failed with {(int)response.StatusCode}: {body}");
+        var rejected = refreshing && response.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.Unauthorized;
+        throw new PsnException($"PSN request failed with {(int)response.StatusCode}: {body}", needsSignIn: rejected);
     }
 
     private sealed record TokenResponse(
@@ -152,4 +154,14 @@ public sealed class PsnException : Exception
         : base(message, innerException)
     {
     }
+
+    /// <param name="needsSignIn">PSN refused the stored sign-in; signing in again fixes it.</param>
+    public PsnException(string message, bool needsSignIn, Exception? innerException = null)
+        : base(message, innerException)
+    {
+        NeedsSignIn = needsSignIn;
+    }
+
+    /// <summary>PSN refused the stored sign-in; signing in again fixes it.</summary>
+    public bool NeedsSignIn { get; }
 }

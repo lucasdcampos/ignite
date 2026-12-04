@@ -81,13 +81,16 @@ public sealed class PsnPushChannel : IPsnPushChannel
             // A keep-alive timeout makes the client send pings and expect pongs.
             socket.Options.KeepAliveInterval = PingInterval;
             socket.Options.KeepAliveTimeout = 3 * PingInterval;
+            socket.Options.CollectHttpResponseDetails = true;
             await socket.ConnectAsync(new Uri($"wss://{fqdn}/np/pushNotification"), cancellationToken);
             return new PsnPushChannel(socket);
         }
         catch (Exception e) when (e is WebSocketException)
         {
+            // A token from a sign-in without a client duid gets 403 (docs/protocol/15-psn-session.md).
+            var forbidden = socket.HttpStatusCode == System.Net.HttpStatusCode.Forbidden;
             socket.Dispose();
-            throw new PsnException("The PSN push notification channel could not be opened.", e);
+            throw new PsnException("The PSN push notification channel could not be opened.", needsSignIn: forbidden, e);
         }
         catch
         {

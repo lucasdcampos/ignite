@@ -1,3 +1,6 @@
+using Ignite.App.Streaming;
+using Ignite.Psn;
+
 namespace Ignite.App.Ui;
 
 /// <summary>Runs one network operation at a time for a panel and keeps its outcome for display.</summary>
@@ -29,7 +32,7 @@ internal sealed class BackgroundJob
         }
         catch (Exception e) when (e is OperationCanceledException || ExpectedFailure.Matches(e))
         {
-            _error = e.Message;
+            _error = e is PsnException { NeedsSignIn: true } ? StreamEndMessages.SignInAgain : e.Message;
         }
         finally
         {

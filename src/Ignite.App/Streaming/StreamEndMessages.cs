@@ -1,5 +1,6 @@
 using Ignite.Protocol;
 using Ignite.Protocol.Stream;
+using Ignite.Psn;
 
 namespace Ignite.App.Streaming;
 
@@ -7,6 +8,8 @@ namespace Ignite.App.Streaming;
 internal static class StreamEndMessages
 {
     public const string WatchedStreamEnded = "The stream you were watching has ended.";
+
+    public const string SignInAgain = "PlayStation Network no longer accepts this sign-in. Sign in again in Settings, then try once more.";
 
     /// <summary>For a DISCONNECT message sent by the console.</summary>
     public static string ForDisconnect(string reason) =>
@@ -24,6 +27,7 @@ internal static class StreamEndMessages
     {
         RemotePlayException { Error: RemotePlayError.InUse } =>
             "Your PS5 is busy: it is still closing the last session or another device is playing on it. Wait a few seconds and try again.",
+        PsnException { NeedsSignIn: true } => SignInAgain,
         RemotePlayException { Error: RemotePlayError.NatTraversalFailed } =>
             "Could not open a direct path to your PS5: the routers on both sides block it. Sharing the console over a VPN still works in this case.",
         _ => $"Connection failed: {error.Message}",

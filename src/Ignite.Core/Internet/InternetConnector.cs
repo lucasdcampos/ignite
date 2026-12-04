@@ -123,7 +123,7 @@ public sealed partial class InternetConnector
     private async Task<string> AccessTokenAsync(CancellationToken cancellationToken)
     {
         var refreshToken = _account.RefreshToken
-            ?? throw new PsnException("Sign in with PSN to play over the internet.");
+            ?? throw new PsnException("Sign in with PSN to play over the internet.", needsSignIn: true);
         Task<PsnTokens> tokens;
         lock (_tokenLock)
         {

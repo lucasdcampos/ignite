@@ -49,7 +49,8 @@ The refresh token can be exchanged later with `grant_type=refresh_token&refresh_
 required. An [internet connection](15-psn-session.md) needs a fresh access token every time,
 so Ignite stores the refresh token (protected, see `docs/architecture.md`) and refreshes before
 each internet connection. The response may carry a new refresh token, which replaces the
-stored one.
+stored one. When PSN no longer accepts the refresh token, the token endpoint answers 400
+(`invalid_grant`) or 401; the user has to sign in again.
 
 ## No manual fallback
 

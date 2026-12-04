@@ -278,7 +278,10 @@ The protocol is described in [PSN Remote Play session](protocol/15-psn-session.m
   messages), `PsnPushChannel` (the notification WebSocket, pinged every 5 s) and
   `PsnRemotePlaySession`, which opens a session, starts it for a console duid and returns
   data1, data2 and customData1. Sign-in sends a client duid so the token can open the push
-  channel; installations signed in before that must sign in again.
+  channel; installations signed in before that must sign in again. The push channel answers
+  their token with HTTP 403, and a refresh token PSN refuses gets 400 or 401: both raise a
+  `PsnException` with `NeedsSignIn`, which the app turns into "sign in again in Settings"
+  instead of the raw error.
 - `Ignite.Protocol/Punch`: `PunchSession` keeps the client sid and hashed id, numbers the
   requests and answers every console OFFER as soon as it arrives, handing each one out once. It speaks through
   `IPunchSignaling`, so the protocol does not depend on PSN. `PathPuncher` negotiates one path:

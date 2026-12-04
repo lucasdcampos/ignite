@@ -33,6 +33,15 @@ public sealed class StreamEndMessagesTests
     }
 
     [Fact]
+    public void RefusedSignInAsksToSignInAgain()
+    {
+        var refused = new Ignite.Psn.PsnException("PSN request failed with 400", needsSignIn: true);
+
+        Assert.Equal(StreamEndMessages.SignInAgain, StreamEndMessages.ForFailure(refused));
+        Assert.StartsWith("Connection failed:", StreamEndMessages.ForFailure(new Ignite.Psn.PsnException("PSN timed out")), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void BusyConsoleAsksToWait()
     {
         var busy = RemotePlayException.FromApplicationReason(0x80108b10, "Session request");

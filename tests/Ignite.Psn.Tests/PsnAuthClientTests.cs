@@ -68,6 +68,25 @@ public class PsnAuthClientTests
 
         var e = await Assert.ThrowsAsync<PsnException>(() => client.ExchangeCodeAsync("x"));
         Assert.Contains("400", e.Message, StringComparison.Ordinal);
+        Assert.False(e.NeedsSignIn);
+    }
+
+    [Fact]
+    public async Task RefusedRefreshTokenAsksForASignIn()
+    {
+        var client = new PsnAuthClient(new HttpClient(new FakeHandler(_ => new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent("invalid_grant") })), Options);
+
+        var e = await Assert.ThrowsAsync<PsnException>(() => client.RefreshAsync("refresh"));
+        Assert.True(e.NeedsSignIn);
+    }
+
+    [Fact]
+    public async Task ServerErrorsDoNotAskForASignIn()
+    {
+        var client = new PsnAuthClient(new HttpClient(new FakeHandler(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = new StringContent("busy") })), Options);
+
+        var e = await Assert.ThrowsAsync<PsnException>(() => client.RefreshAsync("refresh"));
+        Assert.False(e.NeedsSignIn);
     }
 
     [Fact]
