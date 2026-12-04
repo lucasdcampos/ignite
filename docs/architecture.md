@@ -23,7 +23,7 @@ the traffic; it still works where hole punching cannot (both sides behind symmet
 | UI | Dear ImGui (Hexa.NET.ImGui) with the SDL3 platform and SDL_Renderer backends, own theme and widgets, Inter and Lucide fonts embedded | The UI is a small launcher (setup, console cards, settings, PIN/passcode prompts). One window and one render loop for both UI and video. See [User interface](#user-interface). |
 | Video decoding | FFmpeg through FFmpeg.AutoGen, D3D11VA on Windows / VAAPI on Linux with software fallback | Only realistic option for H.264/HEVC with hardware decoding on both platforms. H.264 is always decoded in software on Windows: FFmpeg's DXVA H.264 decoder drops slices past the 32nd and PS5 key frames have more (docs/protocol/11-video.md#decoder-input). Software decoding of a 1080p PS5 H.264 stream takes about 1 ms per frame. Software-decoded 10-bit pictures are repacked to P010. The build bundles an LGPL FFmpeg 9 (`build/Ffmpeg.targets`); `FfmpegLibrary` falls back to searching the usual install locations and accepts only libavcodec 63. |
 | Video presentation | SDL_Renderer textures (NV12, IYUV, P010) | Textures are created with the picture's colorspace (BT.709 limited, or BT.2020 PQ limited for HDR): SDL would otherwise assume BT.601 for YUV and refuse P010. On an SDR output SDL tone maps HDR pictures. Windows: the decoder shares SDL's D3D11 device and each picture is copied GPU-to-GPU into the SDL texture (no system-memory round trip). SDL creates that device single-threaded, so in this mode decoding runs on the render thread. Elsewhere pictures are copied back to system memory and uploaded. The newest picture always wins. |
-| Frame interpolation and sharpening | Direct3D 11 compute shaders on SDL's device (Vortice.Direct3D11), HLSL compiled at run time with Windows' `d3dcompiler_47.dll` (Vortice.D3DCompiler) | Optional [smooth motion](#smooth-motion) and [sharpening](#sharpening) work on the decoded pictures where they already are, on the GPU, without touching SDL's graphics pipeline state. Windows only for now. |
+| Frame interpolation and picture enhancement | Direct3D 11 compute shaders on SDL's device (Vortice.Direct3D11), HLSL compiled at run time with Windows' `d3dcompiler_47.dll` (Vortice.D3DCompiler) | Optional [smooth motion](#smooth-motion), sharpening and saturation ([picture enhancement](#picture-enhancement)) work on the decoded pictures where they already are, on the GPU, without touching SDL's graphics pipeline state. Windows only for now. |
 | Audio decoding | Concentus (managed Opus) | No native dependency; the console sends Opus. |
 | Crypto | `System.Security.Cryptography` (AES, HMAC-SHA256, SHA-256, secp256k1 ECDH) plus an own GHASH for the 16-byte-IV GMAC | Avoid native crypto dependencies. |
 | Protobuf | Google.Protobuf with an own `takion.proto` subset | Stream connection messages are protobuf (proto2). |
@@ -111,7 +111,7 @@ technical options stay behind "Customize" and "Advanced".
   - **Settings**: quality presets (Performance 720p/H.264/10 Mbps, Balanced 1080p/HEVC/15 Mbps,
     Quality 1080p/HEVC/30 Mbps, all 60 fps) with custom values (360p to 1080p, since the console
     rejects higher resolutions), display toggles (fullscreen, VSync, hardware decoding and, on
-    Windows, smooth motion and sharpness), account, consoles, keyboard controls and
+    Windows, smooth motion, sharpness and color saturation), account, consoles, keyboard controls and
     advanced options. Settings saved by versions that offered 1440p/2160p load as 1080p.
     Disconnects caused by rejected video settings and "in use" errors are explained in plain
     words (`StreamEndMessages`).
@@ -126,15 +126,23 @@ technical options stay behind "Customize" and "Advanced".
     the mouse cursor hides with them. They never take keyboard or gamepad focus, so clicking
     them leaves the controller with the game. The bar fades with the buttons. The settings
     panel opens above the bar, over the settings button.
-  - `StreamPanel` (settings button or F1, closed with F1, Escape or its close button) shows
-    the stream's status (picture size and frame rate, bandwidth, latency, decoder, recovered
-    packets, smooth motion, requested quality) and the settings that can change while playing.
-    VSync, smooth motion and sharpness apply at once. Resolution, frame rate, video format, bitrate and hardware decoding are fixed for a
-    session ([changing the quality](protocol/09-stream-connection.md#changing-the-quality)), so
-    "Apply and restart" saves them and starts a new session to the same console. The console
+  - `StreamPanel` (settings button or F1, closed with F1, Escape or its close button) is a
+    single 480 dp column: the title with a one-line summary of the stream (picture size, frame
+    rate and frames shown, bandwidth, latency), three tabs, and Disconnect at the bottom. The
+    tabs are Picture (VSync, smooth motion, sharpness, color saturation; these apply at once),
+    Quality (hidden while watching a friend's stream) and Details (picture size and frame
+    rate, bandwidth, latency, decoder, smooth motion, recovered packets, requested quality).
+    When the window is too short, only the tab's content scrolls, so the title, the tabs and
+    the buttons stay in view. Resolution, frame rate, video format, bitrate and hardware
+    decoding are fixed for a session
+    ([changing the quality](protocol/09-stream-connection.md#changing-the-quality)), so
+    "Apply and restart", next to Disconnect on the Quality tab, saves them and starts a new
+    session to the same console. The console
     reports "in use" for a few seconds after a session ends, so every stream start retries
     the session request once per second for up to 20 s (`ConnectRetry`); a restart takes
-    about 10 s. `QualityEditor` draws the same quality controls here and in Settings.
+    about 10 s. `QualityEditor` and `PictureEditor` draw the same controls here and in
+    Settings. Rows of choices (`Widgets.Segmented`) use little padding, so four labels like
+    "Medium" fit in the panel's width.
 - Every way a stream ends leads back to the launcher: closing the window while connecting or
   streaming ends the stream instead of quitting (SDL's quit-on-last-window-close is turned
   off; closing the window from the launcher quits), and a stream that ends by itself (console
@@ -177,8 +185,8 @@ user is expected to request 30 fps, which also gives each picture twice the bitr
   compiled on first use in about 0.4 s) on the renderer's device. Every picture is stored as
   NV12 or P010 in one of two slots: decoder pictures are copied from their slice of the
   decoder's texture array, and pictures in system memory are first uploaded by
-  `Video/PictureUploader` (planar 4:2:0 is interleaved into NV12). With sharpening on, the
-  interpolator receives the sharpened picture. Each picture gets a luma pyramid at 1/2, 1/4,
+  `Video/PictureUploader` (planar 4:2:0 is interleaved into NV12). With sharpening or
+  saturation on, the interpolator receives the enhanced picture. Each picture gets a luma pyramid at 1/2, 1/4,
   1/8 and 1/16 of its size.
 - Motion is estimated from the coarsest level down, one vector per 4x4 level pixels (8x8
   full-resolution pixels at the finest level): an exhaustive search of ±8 level pixels at 1/16
@@ -213,32 +221,39 @@ and with decoded clips (HEVC decoded on the GPU without copies, 10-bit HEVC, H.2
 software) presented through a hidden SDL Direct3D 11 window. Tried on a console stream at
 30 fps (GTA 6 on a PS5, 2026-12-03): the user reported that it works.
 
-## Sharpening
+## Picture enhancement
 
 A 1080p stream looks softer than the console's own output: the encoder drops fine detail to
-fit the bitrate, and the picture is scaled to the window. Sharpness (Off, Low, Medium, High;
-off by default, in Settings and in the stream settings, Windows only) makes it crisper on the
-GPU before the picture is shown or interpolated.
+fit the bitrate, and the picture is scaled to the window. Sharpness (Off, Low, Medium, High)
+makes it crisper, and color saturation (Normal, +15 %, +30 %, +50 %) makes colors more vivid.
+Both are off by default, in Settings and in the stream settings, Windows only, and work on
+the GPU before the picture is shown or interpolated.
 
-- `Video/Sharpener` copies each picture (from the decoder's texture array or from
+- `Video/PictureEnhancer` copies each picture (from the decoder's texture array or from
   `PictureUploader`) into an NV12 or P010 texture and runs one compute shader
-  (`Video/Shaders/Sharpen.hlsl`) that writes the result through typed unordered access views.
+  (`Video/Shaders/Enhance.hlsl`) that writes the result through typed unordered access views.
+  It runs while either setting changes the picture.
 - Only luma is sharpened, with an unsharp mask: the pixel moves away from a 5x5 binomial blur
-  of itself by 0.5, 1 or 2 times the difference. Chroma is copied unchanged, since it has a
+  of itself by 0.5, 1 or 2 times the difference. Chroma is not sharpened, since it has a
   quarter of the resolution and the eye sees detail mostly in luma.
+- Saturation multiplies chroma's distance from neutral grey (128 in 8 bits, 512 in 10 bits)
+  and keeps the result in the limited range (16 to 240, or 64 to 960). Luma is untouched, so
+  brightness stays the same. On an HDR stream the change happens before SDL's tone mapping;
+  colors that tone mapping already pushes to the edge of the SDR range barely change.
 - The result is limited to the range of the pixel's 3x3 neighbourhood plus a small overshoot:
   a quarter of that range, at most 0.02 (about 5 of 255 levels). A strict clamp to the range
   leaves fine texture untouched, since its peaks are the neighbourhood's extremes, and lets a
   4-pixel soft edge get only slightly steeper. Unlimited overshoot draws bright and dark halos
   along strong edges. With the limit, fine texture gains about 25 % contrast at Medium and a
   soft edge's steepest step grows by about half at High, while halos stay within 5 levels.
-- Measured on an NVIDIA GTX 1660 at 1080p: 0.7 ms per picture for the copy and the shader.
-  No delay is added beyond that.
+- Measured on an NVIDIA GTX 1660 at 1080p: 0.7 ms per picture for the copy and the shader
+  with sharpening. No delay is added beyond that.
 
-Verified with synthetic pictures (a soft edge and fine texture in NV12, P010 and planar input),
-with a photo of a landscape blurred like a stream, and with decoded clips (HEVC decoded on the
-GPU without copies, 10-bit HEVC, H.264 decoded in software, each with and without smooth
-motion) presented through a hidden SDL Direct3D 11 window. Not yet verified on a console stream.
+Verified with synthetic pictures (a soft edge, fine texture and chroma near grey and near the
+range's ends, in NV12, P010 and planar input), with a photo of a landscape blurred like a
+stream, and with decoded clips (HEVC decoded on the GPU without copies, 10-bit HEVC, H.264
+decoded in software, each with and without smooth motion) presented through a hidden SDL
+Direct3D 11 window. Not yet verified on a console stream.
 
 ## Internet connection
 
@@ -438,9 +453,10 @@ verified: running the AppImage on Linux, and an update between two GitHub releas
 - Smooth motion tests move a synthetic picture by known amounts and check that the interpolated
   picture shows it halfway with a static overlay left in place (they need a Direct3D 11
   device, hardware or WARP, and do nothing without one); frame pacing has unit tests.
-  Sharpening tests check that a soft edge gets steeper and fine texture gains contrast while
-  every pixel stays near the range of its neighbourhood, flat areas and chroma stay unchanged,
-  and stronger settings sharpen more.
+  Picture enhancement tests check that a soft edge gets steeper and fine texture gains
+  contrast while every pixel stays near the range of its neighbourhood, flat areas and chroma
+  stay unchanged, stronger settings sharpen more, and saturation scales chroma around grey
+  within the limited range without touching luma.
 - App tests check DualSense effects against byte vectors, capture SDL effect submission and
   resets with a virtual gamepad, and exercise native SDL resampling to verify channel
   routing, sample counts, continuity and the haptics queue's latency bound without hardware.

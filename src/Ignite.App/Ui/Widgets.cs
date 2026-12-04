@@ -61,7 +61,8 @@ internal static class Widgets
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X - width);
     }
 
-    public static bool Button(string label, ButtonKind kind = ButtonKind.Secondary, float width = 0, bool enabled = true)
+    /// <param name="padding">Horizontal padding around the label; tight rows of buttons use less.</param>
+    public static bool Button(string label, ButtonKind kind = ButtonKind.Secondary, float width = 0, bool enabled = true, float padding = 20)
     {
         var (normal, hovered, active, text) = kind switch
         {
@@ -74,7 +75,7 @@ internal static class Widgets
         ImGui.PushStyleColor(ImGuiCol.ButtonHovered, hovered);
         ImGui.PushStyleColor(ImGuiCol.ButtonActive, active);
         ImGui.PushStyleColor(ImGuiCol.Text, text);
-        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, kind == ButtonKind.Ghost ? Theme.Dp(12, 12) : Theme.Dp(20, 12));
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, kind == ButtonKind.Ghost ? Theme.Dp(12, 12) : Theme.Dp(padding, 12));
         ImGui.PushFont(Theme.SemiBold, Theme.BodySize);
         ImGui.BeginDisabled(!enabled);
         var clicked = ImGui.Button(label, new Vector2(width, 0));
@@ -189,7 +190,7 @@ internal static class Widgets
         {
             if (i > 0)
                 ImGui.SameLine(0, spacing);
-            if (Button(items[i], i == index ? ButtonKind.Primary : ButtonKind.Secondary, width) && i != index)
+            if (Button(items[i], i == index ? ButtonKind.Primary : ButtonKind.Secondary, width, padding: 4) && i != index)
             {
                 index = i;
                 changed = true;
@@ -197,6 +198,46 @@ internal static class Widgets
         }
 
         ImGui.PopID();
+        return changed;
+    }
+
+    /// <summary>A row of text tabs; the selected one is bright and underlined.</summary>
+    public static bool Tabs(string id, string[] items, ref int index)
+    {
+        var changed = false;
+        var drawList = ImGui.GetWindowDrawList();
+        var start = ImGui.GetCursorScreenPos();
+        var width = ImGui.GetContentRegionAvail().X;
+        var height = Theme.Dp(36);
+        ImGui.PushID(id);
+        ImGui.PushFont(Theme.SemiBold, Theme.BodySize);
+        var x = start.X;
+        for (var i = 0; i < items.Length; i++)
+        {
+            var textSize = ImGui.CalcTextSize(items[i]);
+            var size = new Vector2(textSize.X + Theme.Dp(24), height);
+            ImGui.SetCursorScreenPos(new Vector2(x, start.Y));
+            if (ImGui.InvisibleButton(items[i], size) && i != index)
+            {
+                index = i;
+                changed = true;
+            }
+
+            var selected = i == index;
+            var color = selected ? Theme.Text : ImGui.IsItemHovered() ? Theme.TextMuted : Theme.TextFaint;
+            // Text starts at the tab's left edge, so the first tab lines up with the content below.
+            drawList.AddText(new Vector2(x, start.Y + (height - textSize.Y) / 2 - Theme.Dp(2)), Theme.U32(color), items[i]);
+            if (selected)
+                drawList.AddRectFilled(new Vector2(x, start.Y + height - Theme.Dp(2)), new Vector2(x + textSize.X, start.Y + height), Theme.U32(Theme.Accent), Theme.Dp(1));
+            FocusRing(new Vector2(x, start.Y), new Vector2(x, start.Y) + size, Theme.Dp(8));
+            x += size.X;
+        }
+
+        ImGui.PopFont();
+        ImGui.PopID();
+        drawList.AddLine(new Vector2(start.X, start.Y + height), new Vector2(start.X + width, start.Y + height), Theme.U32(Theme.Border), Theme.Dp(1));
+        ImGui.SetCursorScreenPos(start);
+        ImGui.Dummy(new Vector2(width, height + Theme.Dp(1)));
         return changed;
     }
 

@@ -24,7 +24,7 @@ public sealed class CoreTests : IDisposable
     public void Settings_RoundTrip()
     {
         var paths = new AppPaths(_directory);
-        var settings = new AppSettings { Quality = new StreamQuality(Resolution.P540, 30, VideoCodec.HevcHdr, 40000), VSync = false, Sharpness = Sharpness.Medium };
+        var settings = new AppSettings { Quality = new StreamQuality(Resolution.P540, 30, VideoCodec.HevcHdr, 40000), VSync = false, Sharpness = Sharpness.Medium, SaturationPercent = 130 };
 
         new SettingsStore(paths).Save(settings);
         var loaded = new SettingsStore(paths).Current;

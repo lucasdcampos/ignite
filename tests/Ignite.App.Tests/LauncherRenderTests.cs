@@ -130,6 +130,14 @@ public sealed unsafe class LauncherRenderTests : IDisposable
         Render(() => panel.Draw(null, running, bottom));
         var drawn = Render(() => panel.Draw(statistics, running with { Quality = running.Quality with { BitrateKbps = 40000 } }, bottom));
 
+        foreach (var tab in new[] { "Quality", "Details" })
+        {
+            panel.Tab = tab;
+            Assert.True(Render(() => panel.Draw(statistics, running, bottom)) > 0);
+            Assert.True(Render(() => panel.Draw(null, running, bottom, watching: true)) > 0);
+        }
+
+        panel.Tab = "Picture";
         var playing = Render(() => panel.Draw(statistics, running, bottom));
         var watched = Render(() => panel.Draw(statistics, running, bottom, watched: true));
         var watching = Render(() => panel.Draw(statistics with { RttMs = null }, running, bottom, watching: true));

@@ -64,6 +64,9 @@ public sealed record AppSettings
 
     public Sharpness Sharpness { get; init; }
 
+    /// <summary>Picture saturation, 100 for unchanged (docs/architecture.md#picture-enhancement).</summary>
+    public int SaturationPercent { get; init; } = 100;
+
     public bool Fullscreen { get; init; }
 
     /// <summary>Upper bound of the loss ratio reported to the console (docs/protocol/14-congestion.md).</summary>

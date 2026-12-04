@@ -25,7 +25,7 @@ internal enum SmoothMotionState
 /// Hands the newest decoded picture from the decoder thread to the render thread and draws it
 /// letterboxed. Older pictures are dropped so presentation never lags behind decoding.
 /// GPU pictures are copied into the SDL texture inside the GPU; CPU pictures are uploaded.
-/// With sharpening every picture goes through <see cref="Sharpener"/>. With smooth motion every
+/// With sharpening or saturation every picture goes through <see cref="PictureEnhancer"/>. With smooth motion every
 /// picture then goes through <see cref="MotionInterpolator"/>, and <see cref="FramePacer"/>
 /// decides when the interpolated and the real pictures are shown.
 /// </summary>
@@ -45,8 +45,8 @@ internal sealed unsafe class VideoPresenter : IVideoFrameSink, IDisposable
     private readonly FramePacer _pacer = new();
     private MotionInterpolator? _interpolator;
     private bool _interpolatorFailed;
-    private Sharpener? _sharpener;
-    private bool _sharpenerFailed;
+    private PictureEnhancer? _enhancer;
+    private bool _enhancerFailed;
     private PictureUploader? _uploader;
     private bool _smoothing;
     private VideoColorSpace _smoothColorSpace;
@@ -85,7 +85,7 @@ internal sealed unsafe class VideoPresenter : IVideoFrameSink, IDisposable
     public bool SmoothMotion { get; set; }
 
     /// <summary>Set by the render loop from the settings; applies from the next picture. Needs Direct3D 11.</summary>
-    public Sharpness Sharpness { get; set; }
+    public Enhancement Enhancement { get; set; } = new(0, 1);
 
     /// <summary>Refresh rate of the display, or 0 when unknown.</summary>
     public float RefreshRate { get; set; }
@@ -141,10 +141,10 @@ internal sealed unsafe class VideoPresenter : IVideoFrameSink, IDisposable
         }
 
         var smoothing = StartSmoothing();
-        var sharpening = StartSharpening();
-        if (smoothing || sharpening)
+        var enhancing = StartEnhancing();
+        if (smoothing || enhancing)
         {
-            DrawFiltered(frame, gpuFrame, smoothing, sharpening);
+            DrawFiltered(frame, gpuFrame, smoothing, enhancing);
         }
         else if (gpuFrame is not null)
         {
@@ -201,7 +201,7 @@ internal sealed unsafe class VideoPresenter : IVideoFrameSink, IDisposable
     {
         Clear();
         _interpolator?.Dispose();
-        _sharpener?.Dispose();
+        _enhancer?.Dispose();
         _uploader?.Dispose();
         _context?.Dispose();
         _device?.Dispose();
@@ -228,17 +228,17 @@ internal sealed unsafe class VideoPresenter : IVideoFrameSink, IDisposable
         return smoothing;
     }
 
-    private bool StartSharpening()
+    private bool StartEnhancing()
     {
-        if (Sharpness == Sharpness.Off || _device is null || _sharpenerFailed)
+        if (!Enhancement.ChangesPicture || _device is null || _enhancerFailed)
             return false;
-        _sharpener ??= Sharpener.TryCreate(_device);
-        _sharpenerFailed = _sharpener is null;
-        return !_sharpenerFailed;
+        _enhancer ??= PictureEnhancer.TryCreate(_device);
+        _enhancerFailed = _enhancer is null;
+        return !_enhancerFailed;
     }
 
     /// <summary>Puts the picture through the GPU filters: CPU pictures are uploaded first.</summary>
-    private void DrawFiltered(PendingFrame? frame, GpuVideoFrame? gpuFrame, bool smoothing, bool sharpening)
+    private void DrawFiltered(PendingFrame? frame, GpuVideoFrame? gpuFrame, bool smoothing, bool enhancing)
     {
         if (gpuFrame is not null)
         {
@@ -246,14 +246,14 @@ internal sealed unsafe class VideoPresenter : IVideoFrameSink, IDisposable
             {
                 Marshal.AddRef(gpuFrame.Texture);
                 using var source = new ID3D11Resource(gpuFrame.Texture);
-                Process(source, gpuFrame.ArrayIndex, gpuFrame.Width, gpuFrame.Height, gpuFrame.Format, gpuFrame.ColorSpace, smoothing, sharpening);
+                Process(source, gpuFrame.ArrayIndex, gpuFrame.Width, gpuFrame.Height, gpuFrame.Format, gpuFrame.ColorSpace, smoothing, enhancing);
             }
         }
         else if (frame is not null)
         {
             _uploader ??= new PictureUploader(_device!);
             var uploaded = _uploader.Upload(frame.Buffer, frame.Planes, frame.Width, frame.Height, frame.Format);
-            Process(uploaded, 0, frame.Width, frame.Height, _uploader.Format, frame.ColorSpace, smoothing, sharpening);
+            Process(uploaded, 0, frame.Width, frame.Height, _uploader.Format, frame.ColorSpace, smoothing, enhancing);
         }
         else if (smoothing && _pacer.OnRefresh(Now, RefreshInterval))
         {
@@ -262,11 +262,11 @@ internal sealed unsafe class VideoPresenter : IVideoFrameSink, IDisposable
     }
 
     /// <param name="format">NV12 or P010.</param>
-    private void Process(ID3D11Resource source, int subresource, int width, int height, VideoPixelFormat format, VideoColorSpace colorSpace, bool smoothing, bool sharpening)
+    private void Process(ID3D11Resource source, int subresource, int width, int height, VideoPixelFormat format, VideoColorSpace colorSpace, bool smoothing, bool enhancing)
     {
-        if (sharpening)
+        if (enhancing)
         {
-            source = _sharpener!.Apply(source, subresource, width, height, format, Sharpener.StrengthOf(Sharpness));
+            source = _enhancer!.Apply(source, subresource, width, height, format, Enhancement);
             subresource = 0;
         }
 

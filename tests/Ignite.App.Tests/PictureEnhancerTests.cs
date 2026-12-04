@@ -6,8 +6,8 @@ using Xunit.Abstractions;
 
 namespace Ignite.App.Tests;
 
-/// <summary>Sharpens soft edges and fine texture and checks what changed.</summary>
-public sealed class SharpenerTests(ITestOutputHelper output)
+/// <summary>Sharpens soft edges and fine texture, changes saturation, and checks what changed.</summary>
+public sealed class PictureEnhancerTests(ITestOutputHelper output)
 {
     private const int Width = 640;
     private const int Height = 360;
@@ -33,10 +33,10 @@ public sealed class SharpenerTests(ITestOutputHelper output)
 
         using (device)
         {
-            using var sharpener = Sharpener.TryCreate(device);
-            Assert.NotNull(sharpener);
+            using var enhancer = PictureEnhancer.TryCreate(device);
+            Assert.NotNull(enhancer);
             using var uploader = new PictureUploader(device);
-            var (input, result) = Sharpen(device, sharpener, uploader, Picture(), format, Sharpness.High);
+            var (input, result) = Enhance(device, enhancer, uploader, Picture(), format, Sharpness.High);
 
             var before = SteepestStep(input.Luma);
             var after = SteepestStep(result.Luma);
@@ -69,18 +69,49 @@ public sealed class SharpenerTests(ITestOutputHelper output)
             return;
         using (device)
         {
-            using var sharpener = Sharpener.TryCreate(device)!;
+            using var enhancer = PictureEnhancer.TryCreate(device)!;
             using var uploader = new PictureUploader(device);
             var (luma, u, v) = Picture();
             for (var i = 0; i < luma.Length; i++)
                 luma[i] = 128 + (20 * Math.Sin(2 * Math.PI * (i % Width) / 5.0));
 
-            var (input, result) = Sharpen(device, sharpener, uploader, (luma, u, v), VideoPixelFormat.Nv12, Sharpness.Medium);
+            var (input, result) = Enhance(device, enhancer, uploader, (luma, u, v), VideoPixelFormat.Nv12, Sharpness.Medium);
 
             var before = Amplitude(input.Luma);
             var after = Amplitude(result.Luma);
             output.WriteLine($"Texture amplitude: {before:0.0} before, {after:0.0} after (8-bit levels)");
             Assert.InRange(after, before * 1.15, before + MaxOvershoot + 1);
+        }
+    }
+
+    [Theory]
+    [InlineData(VideoPixelFormat.Nv12)]
+    [InlineData(VideoPixelFormat.P010)]
+    public void SaturationScalesChromaAroundGreyWithinTheLimitedRange(VideoPixelFormat format)
+    {
+        if (!GpuPictures.TryCreateDevice(out var device))
+            return;
+        using (device)
+        {
+            using var enhancer = PictureEnhancer.TryCreate(device)!;
+            using var uploader = new PictureUploader(device);
+            var (luma, u, v) = Picture();
+            // Grey, a mild color, and colors near the ends of the range.
+            double[] samples = [128, 100, 150, 20, 236];
+            for (var i = 0; i < u.Length; i++)
+            {
+                u[i] = samples[i % samples.Length];
+                v[i] = samples[(i + 2) % samples.Length];
+            }
+
+            var (input, result) = Enhance(device, enhancer, uploader, (luma, u, v), format, new Enhancement(0, 1.5f));
+
+            Assert.Equal(input.Luma, result.Luma);
+            for (var i = 0; i < input.Chroma.Length; i++)
+            {
+                var expected = Math.Clamp(128 + (1.5 * (input.Chroma[i] - 128)), 16, 240);
+                Assert.Equal(expected, result.Chroma[i], 0.5);
+            }
         }
     }
 
@@ -91,7 +122,7 @@ public sealed class SharpenerTests(ITestOutputHelper output)
             return;
         using (device)
         {
-            using var sharpener = Sharpener.TryCreate(device)!;
+            using var enhancer = PictureEnhancer.TryCreate(device)!;
             using var uploader = new PictureUploader(device);
             var (luma, u, v) = Picture();
             var (data, planes) = GpuPictures.Build(luma, u, v, Width, Height, VideoPixelFormat.Nv12);
@@ -99,7 +130,7 @@ public sealed class SharpenerTests(ITestOutputHelper output)
             var steps = new[] { Sharpness.Low, Sharpness.Medium, Sharpness.High }.Select(sharpness =>
             {
                 var uploaded = uploader.Upload(data, planes, Width, Height, VideoPixelFormat.Nv12);
-                var sharpened = sharpener.Apply(uploaded, 0, Width, Height, VideoPixelFormat.Nv12, Sharpener.StrengthOf(sharpness));
+                var sharpened = enhancer.Apply(uploaded, 0, Width, Height, VideoPixelFormat.Nv12, Sharpened(sharpness));
                 return SteepestStep(GpuPictures.Read(device, sharpened, Width, Height).Luma);
             }).ToArray();
 
@@ -115,19 +146,19 @@ public sealed class SharpenerTests(ITestOutputHelper output)
             return;
         using (device)
         {
-            using var sharpener = Sharpener.TryCreate(device)!;
+            using var enhancer = PictureEnhancer.TryCreate(device)!;
             using var uploader = new PictureUploader(device);
             var (luma, u, v) = Picture();
             var (data, planes) = GpuPictures.Build(luma, u, v, Width, Height, VideoPixelFormat.Nv12);
             var uploaded = uploader.Upload(data, planes, Width, Height, VideoPixelFormat.Nv12);
-            var expected = GpuPictures.Read(device, sharpener.Apply(uploaded, 0, Width, Height, VideoPixelFormat.Nv12, 1), Width, Height);
+            var expected = GpuPictures.Read(device, enhancer.Apply(uploaded, 0, Width, Height, VideoPixelFormat.Nv12, Sharpened(Sharpness.Medium)), Width, Height);
 
             // Like a hardware decoder's surfaces: an array whose height is padded past the picture.
             using var array = device.CreateTexture2D(new Texture2DDescription(
                 Vortice.DXGI.Format.NV12, Width, Height + 8, 3, 1, BindFlags.Decoder));
             device.ImmediateContext.CopySubresourceRegion(array, 2, 0, 0, 0, uploaded, 0);
 
-            var actual = GpuPictures.Read(device, sharpener.Apply(array, 2, Width, Height, VideoPixelFormat.Nv12, 1), Width, Height);
+            var actual = GpuPictures.Read(device, enhancer.Apply(array, 2, Width, Height, VideoPixelFormat.Nv12, Sharpened(Sharpness.Medium)), Width, Height);
             Assert.Equal(expected.Luma, actual.Luma);
             Assert.Equal(expected.Chroma, actual.Chroma);
         }
@@ -160,15 +191,21 @@ public sealed class SharpenerTests(ITestOutputHelper output)
         return (luma, u, v);
     }
 
-    private static ((double[] Luma, double[] Chroma) Input, (double[] Luma, double[] Chroma) Result) Sharpen(
-        ID3D11Device device, Sharpener sharpener, PictureUploader uploader, (double[] Luma, double[] U, double[] V) picture, VideoPixelFormat format, Sharpness sharpness)
+    private static ((double[] Luma, double[] Chroma) Input, (double[] Luma, double[] Chroma) Result) Enhance(
+        ID3D11Device device, PictureEnhancer enhancer, PictureUploader uploader, (double[] Luma, double[] U, double[] V) picture, VideoPixelFormat format, Sharpness sharpness) =>
+        Enhance(device, enhancer, uploader, picture, format, Sharpened(sharpness));
+
+    private static ((double[] Luma, double[] Chroma) Input, (double[] Luma, double[] Chroma) Result) Enhance(
+        ID3D11Device device, PictureEnhancer enhancer, PictureUploader uploader, (double[] Luma, double[] U, double[] V) picture, VideoPixelFormat format, Enhancement enhancement)
     {
         var (data, planes) = GpuPictures.Build(picture.Luma, picture.U, picture.V, Width, Height, format);
         var uploaded = uploader.Upload(data, planes, Width, Height, format);
         var input = GpuPictures.Read(device, uploaded, Width, Height);
-        var sharpened = sharpener.Apply(uploaded, 0, Width, Height, uploader.Format, Sharpener.StrengthOf(sharpness));
-        return (input, GpuPictures.Read(device, sharpened, Width, Height));
+        var enhanced = enhancer.Apply(uploaded, 0, Width, Height, uploader.Format, enhancement);
+        return (input, GpuPictures.Read(device, enhanced, Width, Height));
     }
+
+    private static Enhancement Sharpened(Sharpness sharpness) => new(Enhancement.SharpeningOf(sharpness), 1);
 
     private static double Amplitude(double[] luma)
     {
