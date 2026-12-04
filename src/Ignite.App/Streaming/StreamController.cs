@@ -1,7 +1,5 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Net;
-using System.Threading.Channels;
 using Ignite.App.Audio;
 using Ignite.App.Video;
 using Ignite.Core.Consoles;
@@ -29,21 +27,9 @@ internal enum StreamState
     Ended,
 }
 
-/// <param name="ShownFps">Pictures shown per second, interpolated ones included.</param>
-internal sealed record StreamStatistics(
-    double Fps,
-    double VideoMbps,
-    long FecRecoveries,
-    string? Decoder,
-    int Width,
-    int Height,
-    int? RttMs,
-    SmoothMotionState SmoothMotion = SmoothMotionState.Off,
-    double ShownFps = 0);
-
 /// <summary>
-/// Runs one Remote Play session: connects, decodes video on its own thread, plays audio and
-/// forwards controller input. Console feedback for the gamepad is queued for the UI thread.
+/// Runs one Remote Play session: connects, hands video to a <see cref="VideoPipeline"/>, plays
+/// audio and forwards controller input. Console feedback for the gamepad is queued for the UI thread.
 /// Instead of playing it can watch a friend's session that passes through this computer's relay
 /// (docs/architecture.md#watching-a-shared-console).
 /// </summary>
@@ -56,29 +42,19 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
     private readonly VideoPresenter _presenter;
     private readonly HapticsOutput _haptics;
     private readonly ILogger _logger;
-    private readonly Channel<(ReadOnlyMemory<byte> Frame, ReadOnlyMemory<byte>? Header)> _frames =
-        Channel.CreateBounded<(ReadOnlyMemory<byte>, ReadOnlyMemory<byte>?)>(new BoundedChannelOptions(8) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
     private readonly CancellationTokenSource _stop = new();
     private readonly Lock _stopLock = new();
+    private readonly StreamStatisticsSampler _statistics = new();
     private Task? _stopping;
-    private readonly Stopwatch _statsClock = Stopwatch.StartNew();
     private RemotePlaySession? _session;
     private SpectatorLink? _spectators;
     private IDisposable? _watch;
-    private VideoDecoder? _decoder;
+    private volatile VideoPipeline? _video;
     private OpusAudioDecoder? _audioDecoder;
     private AudioOutput? _audio;
-    private Task? _decodeLoop;
     private TaskCompletionSource<string?>? _passcodeRequest;
     private VideoCodecKind _codec;
     private bool _hardwareDecoding;
-    private volatile bool _decodeOnRenderThread;
-    private long _videoBytes;
-    private long _fecRecoveries;
-    private long _framesAtLastStats;
-    private long _interpolatedAtLastStats;
-    private long _bytesAtLastStats;
-    private StreamStatistics? _statistics;
 
     public StreamController(VideoPresenter presenter, HapticsOutput haptics, ILogger logger)
     {
@@ -168,33 +144,8 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
 
     public void UpdateInput(in ControllerState state) => _session?.Stream.UpdateController(state);
 
-    public StreamStatistics? Statistics()
-    {
-        var elapsed = _statsClock.Elapsed.TotalSeconds;
-        if (elapsed >= 1 && (_session is not null || Watching))
-        {
-            var frames = _presenter.FramesPresented;
-            var interpolated = _presenter.FramesInterpolated;
-            var bytes = Interlocked.Read(ref _videoBytes);
-            var (width, height) = _presenter.VideoSize;
-            _statistics = new StreamStatistics(
-                (frames - _framesAtLastStats) / elapsed,
-                (bytes - _bytesAtLastStats) * 8 / elapsed / 1_000_000,
-                Interlocked.Read(ref _fecRecoveries),
-                DescribeDecoder(),
-                width,
-                height,
-                _session?.Network.RttMilliseconds,
-                _presenter.SmoothMotionState,
-                (frames + interpolated - _framesAtLastStats - _interpolatedAtLastStats) / elapsed);
-            _framesAtLastStats = frames;
-            _interpolatedAtLastStats = interpolated;
-            _bytesAtLastStats = bytes;
-            _statsClock.Restart();
-        }
-
-        return _statistics;
-    }
+    public StreamStatistics? Statistics() =>
+        State == StreamState.Streaming ? _statistics.Sample(_presenter, _video?.Description, _session?.Network.RttMilliseconds) : null;
 
     /// <summary>Ends the session; safe to call several times and from any thread.</summary>
     public Task StopAsync()
@@ -207,7 +158,6 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
     {
         _passcodeRequest?.TrySetResult(null);
         await _stop.CancelAsync();
-        _frames.Writer.TryComplete();
         _watch?.Dispose();
         _watch = null;
         // Closing the link first ends a watcher's view before the session goes away.
@@ -217,8 +167,8 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
         if (_session is not null)
             await _session.DisposeAsync();
         _session = null;
-        if (_decodeLoop is not null)
-            await _decodeLoop;
+        if (_video is not null)
+            await _video.StopAsync();
         if (State != StreamState.Ended)
         {
             // The user ended the stream: nothing to report.
@@ -227,10 +177,11 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
         }
     }
 
+    /// <summary>Ends the session and frees its decoders. Call on the render thread.</summary>
     public async ValueTask DisposeAsync()
     {
         await StopAsync();
-        _decoder?.Dispose();
+        _video?.Dispose();
         _audioDecoder?.Dispose();
         _audio?.Dispose();
         _stop.Dispose();
@@ -238,37 +189,23 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
 
     void IStreamSink.OnStreamInfo(IReadOnlyList<VideoStreamProfile> profiles, AudioFormat audio)
     {
-        // Sharing the renderer's single-threaded device means decoding on the render thread.
-        _decodeOnRenderThread = _hardwareDecoding && _presenter.SharedDevice != 0;
         _logger.StreamInfo(new AppLog.ProfileList(profiles), audio.Channels, audio.SampleRate);
-        if (!_decodeOnRenderThread)
-            _decoder = new VideoDecoder(_codec, new VideoDecoderOptions(_hardwareDecoding ? HardwareAcceleration.Auto : HardwareAcceleration.None));
         var channels = audio.Channels is >= 1 and <= 8 ? audio.Channels : 2;
         var sampleRate = audio.SampleRate > 0 ? audio.SampleRate : 48000;
         _audioDecoder = new OpusAudioDecoder(sampleRate, channels);
         _audio = new AudioOutput(sampleRate, channels);
-        if (!_decodeOnRenderThread)
-            _decodeLoop = Task.Factory.StartNew(DecodeLoop, TaskCreationOptions.LongRunning);
+        _video = new VideoPipeline(_presenter, _codec, _hardwareDecoding);
     }
 
     /// <summary>Called by the render loop: decodes queued frames when they stay on the GPU.</summary>
-    public void DecodePending()
-    {
-        if (!_decodeOnRenderThread || _stop.IsCancellationRequested)
-            return;
-        _decoder ??= new VideoDecoder(_codec, new VideoDecoderOptions(HardwareAcceleration.Auto, _presenter.SharedDevice));
-        while (_frames.Reader.TryRead(out var item))
-            Decode(_decoder, item);
-    }
+    public void DecodePending() => _video?.DecodePending();
 
     void IStreamSink.OnVideoFrame(ReadOnlyMemory<byte> frame, ReadOnlyMemory<byte>? streamHeader, bool recoveredWithFec)
     {
         if (Watching && State == StreamState.Connecting)
             State = StreamState.Streaming;
-        Interlocked.Add(ref _videoBytes, frame.Length);
-        if (recoveredWithFec)
-            Interlocked.Increment(ref _fecRecoveries);
-        _frames.Writer.TryWrite((frame, streamHeader));
+        _statistics.RecordFrame(frame.Length, recoveredWithFec);
+        _video?.Enqueue(frame, streamHeader);
     }
 
     void IStreamSink.OnAudioFrame(ReadOnlySpan<byte> frame, bool haptics)
@@ -354,52 +291,11 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
         await StopAsync();
     }
 
-    private string DescribeDecoder() => _decoder switch
-    {
-        null => "starting",
-        { KeepsFramesOnGpu: true } => $"{_decoder.HardwareDevice} (zero-copy)",
-        { HardwareDevice: { } device } => $"{device} (copy-back)",
-        _ => "software",
-    };
-
     private Task<string?> RequestPasscodeAsync(bool previousAttemptFailed, CancellationToken cancellationToken)
     {
         PasscodeRetry = previousAttemptFailed;
         _passcodeRequest = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         cancellationToken.Register(() => _passcodeRequest.TrySetResult(null));
         return _passcodeRequest.Task;
-    }
-
-    private void DecodeLoop()
-    {
-        var reader = _frames.Reader;
-        while (!_stop.IsCancellationRequested)
-        {
-            if (!reader.TryRead(out var item))
-            {
-                try
-                {
-                    if (!reader.WaitToReadAsync(_stop.Token).AsTask().GetAwaiter().GetResult())
-                        return;
-                }
-                catch (OperationCanceledException)
-                {
-                    return;
-                }
-
-                continue;
-            }
-
-            Decode(_decoder!, item);
-        }
-    }
-
-    // A stream header comes only with the first frame of a profile, so joining them is rare.
-    private void Decode(VideoDecoder decoder, (ReadOnlyMemory<byte> Frame, ReadOnlyMemory<byte>? Header) item)
-    {
-        if (item.Header is { } header)
-            decoder.Decode([.. header.Span, .. item.Frame.Span], _presenter);
-        else
-            decoder.Decode(item.Frame.Span, _presenter);
     }
 }

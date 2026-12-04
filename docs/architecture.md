@@ -67,8 +67,11 @@ Dependency direction: `App -> (Core, Media)`, `Core -> (Protocol, Psn, Relay)`, 
   verified, decrypted in place in the receive buffer and reassembled on that thread. The frame
   assembler reuses its unit buffers from frame to frame, so the only allocation per video
   frame is the rebuilt access unit, which the decoder queue then owns without another copy.
-- Video: reassembled frames go through a bounded channel (drop oldest) to a decoder thread;
-  decoded pictures are handed to the render thread, which always presents the newest one.
+- Video: reassembled frames go through a bounded channel (drop oldest) to a decoder thread
+  (`Streaming/VideoPipeline`); decoded pictures are handed to the render thread, which always
+  presents the newest one. `Streaming/StreamHost` owns the current `StreamController` and does
+  the stream's share of each frame on the render thread: decoding when the decoder shares the
+  renderer's device, presenting, applying gamepad feedback and sending input.
 - Audio: decoded on the receive thread and pushed into an SDL audio stream; when more than
   80 ms are queued the queue is cleared to keep latency bounded.
 - Frame pacing: the render loop presents with VSync when enabled, and `FrameLimiter` caps it

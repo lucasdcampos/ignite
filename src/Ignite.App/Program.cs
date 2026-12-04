@@ -1,4 +1,3 @@
-using System.Net;
 using System.Runtime.InteropServices;
 using Hexa.NET.ImGui;
 using Hexa.NET.SDL3;
@@ -8,7 +7,6 @@ using Ignite.App.Platform;
 using Ignite.App.Streaming;
 using Ignite.App.Ui;
 using Ignite.App.Video;
-using Ignite.Core.Consoles;
 using Ignite.Core.Storage;
 using Ignite.Core.Updates;
 using Ignite.Protocol.Input;
@@ -47,53 +45,35 @@ internal static class Program
         using var presenter = new VideoPresenter(host.Renderer, host.D3D11Device);
         using var gamepad = new GamepadInput();
         using var haptics = new HapticsOutput();
+        var streams = new StreamHost(services, presenter, gamepad, haptics);
         var shell = new Shell(services);
         var overlay = new StreamOverlay(services.Settings);
         var psButton = new ButtonPulse(ControllerButtons.PS, PsButtonSeconds);
-        StreamController? stream = null;
-        // Starts the console being played again, to apply new settings.
-        Action? restartPlaying = null;
         var fullscreen = false;
 
-        // start(controller, dualSense, restart) begins the connection on a fresh controller.
-        void StartStream(Action<StreamController, bool, bool> start, bool restart)
+        // A new stream opens in the window mode chosen in Settings; F11 can change it while playing.
+        void Began()
         {
-            stream?.DisposeAsync().AsTask().GetAwaiter().GetResult();
-            gamepad.ResetFeedback();
-            haptics.SetEnabled(false);
-            presenter.Clear();
-            stream = new StreamController(presenter, haptics, services.Log.CreateLogger<StreamController>());
-            start(stream, gamepad.IsDualSense || !gamepad.Connected, restart);
-            restartPlaying = () => StartStream(start, restart: true);
-            if (restart)
-                return;
             fullscreen = services.Settings.Current.Fullscreen;
             host.SetFullscreen(fullscreen);
         }
 
-        shell.WatchRequested += (session, consoleName) =>
-        {
-            stream?.DisposeAsync().AsTask().GetAwaiter().GetResult();
-            gamepad.ResetFeedback();
-            haptics.SetEnabled(false);
-            presenter.Clear();
-            stream = new StreamController(presenter, haptics, services.Log.CreateLogger<StreamController>());
-            stream.Watch(session, consoleName, services.Settings.Current);
-            restartPlaying = null;
-            fullscreen = services.Settings.Current.Fullscreen;
-            host.SetFullscreen(fullscreen);
-        };
         shell.PlayRequested += (entry, console) =>
         {
-            if (entry.Address is { } address)
-                StartStream((s, dualSense, restart) => s.Start(services.Tables, address, console, services.Settings.Current, dualSense, restart), restart: false);
+            streams.Play(entry, console);
+            Began();
         };
         shell.InternetPlayRequested += console =>
-            StartStream((s, dualSense, restart) => s.StartOverInternet(services.Internet, console, services.Settings.Current, dualSense, restart), restart: false);
-        overlay.RestartRequested += () =>
         {
-            restartPlaying?.Invoke();
+            streams.PlayOverInternet(console);
+            Began();
         };
+        shell.WatchRequested += (session, consoleName) =>
+        {
+            streams.Watch(session, consoleName);
+            Began();
+        };
+        overlay.RestartRequested += streams.Restart;
         overlay.FullscreenRequested += () => host.SetFullscreen(fullscreen = !fullscreen);
         overlay.PsButtonPressed += () => psButton.Press(ImGui.GetTime());
 
@@ -104,7 +84,6 @@ internal static class Program
         while (running && !services.Updater.InstallRequested)
         {
             frameCount++;
-            var streaming = stream is { State: StreamState.Connecting or StreamState.Streaming, IsStopping: false };
             SdlHost.PumpEvents(e =>
             {
                 var type = (SDLEventType)e.Type;
@@ -113,8 +92,8 @@ internal static class Program
                 if (type == SDLEventType.WindowCloseRequested)
                 {
                     // While streaming, closing the window ends the stream and returns to the launcher.
-                    if (streaming)
-                        _ = stream!.StopAsync();
+                    if (streams.Active)
+                        streams.Stop();
                     else
                         running = false;
                 }
@@ -127,43 +106,28 @@ internal static class Program
                     Theme.Apply(host.ContentScale);
                 if (type == SDLEventType.KeyDown && e.Key.Repeat == 0)
                 {
-                    if (e.Key.Scancode == SDLScancode.F1 && streaming)
+                    if (e.Key.Scancode == SDLScancode.F1 && streams.Active)
                         overlay.ToggleSettings();
                     if (e.Key.Scancode == SDLScancode.F11)
                         host.SetFullscreen(fullscreen = !fullscreen);
                 }
             });
 
-            streaming = stream is { State: StreamState.Connecting or StreamState.Streaming, IsStopping: false };
             host.SetVSync(services.Settings.Current.VSync);
             host.BeginFrame();
-
-            haptics.SetEnabled(streaming && !stream!.Watching && gamepad.IsUsbDualSense);
-            if (!streaming)
+            streams.Update();
+            if (streams.Active)
             {
-                stream?.GamepadFeedback.Clear();
-                gamepad.ResetFeedback();
-            }
-            if (streaming)
-            {
-                var (width, height) = host.OutputSize;
-                stream!.DecodePending();
-                presenter.SmoothMotion = services.Settings.Current.SmoothMotion;
-                presenter.Enhancement = Enhancement.From(services.Settings.Current);
-                presenter.RefreshRate = host.RefreshRate;
-                presenter.Draw(width, height);
-                while (stream!.GamepadFeedback.TryDequeue(out var feedback))
-                    feedback(gamepad);
                 // While the stream settings have keyboard or gamepad focus the console sees an idle controller, so nothing stays held.
                 var input = ImGui.GetIO().WantCaptureKeyboard ? ControllerState.Idle : gamepad.Read(KeyboardInput.Read());
-                stream.UpdateInput(psButton.Apply(input, ImGui.GetTime()));
-                overlay.Draw(stream, fullscreen);
+                streams.Render(host.OutputSize, host.RefreshRate, psButton.Apply(input, ImGui.GetTime()));
+                overlay.Draw(streams.Current!, fullscreen);
             }
             else
             {
-                if (fullscreen && stream is not null)
+                if (fullscreen && streams.Current is not null)
                     host.SetFullscreen(fullscreen = false);
-                shell.Draw(stream);
+                shell.Draw(streams.Current);
             }
 
             var capture = screenshotPath is not null && frameCount == ScreenshotFrame;
@@ -172,10 +136,7 @@ internal static class Program
                 running = false;
         }
 
-        haptics.SetEnabled(false);
-        gamepad.ResetFeedback();
-        stream?.GamepadFeedback.Clear();
-        stream?.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        streams.DisposeAsync().AsTask().GetAwaiter().GetResult();
         services.Updater.InstallIfRequested();
         services.DisposeAsync().AsTask().GetAwaiter().GetResult();
         return 0;
