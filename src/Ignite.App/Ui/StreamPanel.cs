@@ -304,7 +304,7 @@ internal sealed class StreamPanel
     private static string? DescribeSmoothMotion(StreamStatistics statistics) => statistics.SmoothMotion switch
     {
         SmoothMotionState.Active => $"{statistics.ShownFps:0} fps shown",
-        SmoothMotionState.StandingBy => "Standing by (stream is fast enough)",
+        SmoothMotionState.StandingBy => "Standing by (measuring rate or no suitable cadence)",
         SmoothMotionState.Unavailable => "Not available on this computer",
         _ => null,
     };

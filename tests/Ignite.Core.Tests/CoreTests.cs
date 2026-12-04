@@ -33,6 +33,69 @@ public sealed class CoreTests : IDisposable
     }
 
     [Theory]
+    [InlineData(SmoothMotionMode.Off)]
+    [InlineData(SmoothMotionMode.Fps60)]
+    [InlineData(SmoothMotionMode.Fps120)]
+    public void Settings_RoundTripSmoothMotion(SmoothMotionMode mode)
+    {
+        var paths = new AppPaths(_directory);
+        var settings = new AppSettings { SmoothMotion = mode, VSync = false };
+        new SettingsStore(paths).Save(settings);
+
+        Assert.Equal(settings, new SettingsStore(paths).Current);
+        Assert.Contains($"\"smoothMotion\": \"{mode}\"", File.ReadAllText(paths.SettingsFile), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Settings_RoundTripImageAdjustmentsAndTheirSavedValues(bool enabled)
+    {
+        var paths = new AppPaths(_directory);
+        var settings = new AppSettings
+        {
+            ImageAdjustmentsEnabled = enabled,
+            SmoothMotion = SmoothMotionMode.Fps120,
+            Sharpness = Sharpness.High,
+            SaturationPercent = 150,
+        };
+        new SettingsStore(paths).Save(settings);
+
+        Assert.Equal(settings, new SettingsStore(paths).Current);
+    }
+
+    [Fact]
+    public void Settings_ExistingImageAdjustmentsStayEnabledWhenTheToggleWasNotSaved()
+    {
+        var paths = new AppPaths(_directory);
+        File.WriteAllText(paths.SettingsFile, """{ "smoothMotion": true, "sharpness": "High", "saturationPercent": 150 }""");
+        var loaded = new SettingsStore(paths).Current;
+
+        Assert.True(loaded.ImageAdjustmentsEnabled);
+        Assert.Equal(SmoothMotionMode.Fps60, loaded.SmoothMotion);
+        Assert.Equal(Sharpness.High, loaded.Sharpness);
+        Assert.Equal(150, loaded.SaturationPercent);
+    }
+
+    [Theory]
+    [InlineData("true", SmoothMotionMode.Fps60)]
+    [InlineData("false", SmoothMotionMode.Off)]
+    [InlineData("\"Unknown\"", SmoothMotionMode.Off)]
+    [InlineData("123", SmoothMotionMode.Off)]
+    [InlineData("null", SmoothMotionMode.Off)]
+    [InlineData("{}", SmoothMotionMode.Off)]
+    public void Settings_LoadLegacyAndUnknownSmoothMotionWithoutLosingOtherSettings(string value, SmoothMotionMode expected)
+    {
+        var paths = new AppPaths(_directory);
+        File.WriteAllText(paths.SettingsFile, $$"""{ "smoothMotion": {{value}}, "vSync": false, "volume": 35 }""");
+        var loaded = new SettingsStore(paths).Current;
+
+        Assert.Equal(expected, loaded.SmoothMotion);
+        Assert.False(loaded.VSync);
+        Assert.Equal(35, loaded.Volume);
+    }
+
+    [Theory]
     [InlineData("P2160")]
     [InlineData("P1440")]
     [InlineData("Unknown")]

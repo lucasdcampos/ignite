@@ -62,8 +62,12 @@ public sealed record AppSettings
 
     public bool VSync { get; init; } = true;
 
+    /// <summary>Applies the saved interpolation, sharpening and saturation settings.</summary>
+    public bool ImageAdjustmentsEnabled { get; init; } = true;
+
     /// <summary>Shows interpolated pictures between the stream's own (docs/architecture.md#smooth-motion).</summary>
-    public bool SmoothMotion { get; init; }
+    [JsonConverter(typeof(SmoothMotionJsonConverter))]
+    public SmoothMotionMode SmoothMotion { get; init; }
 
     public Sharpness Sharpness { get; init; }
 

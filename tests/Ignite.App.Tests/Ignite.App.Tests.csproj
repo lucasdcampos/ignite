@@ -11,4 +11,8 @@
     <ProjectReference Include="../../src/Ignite.App/Ignite.App.csproj" />
     <Using Include="Xunit" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Ignite.Media.Tests/FfmpegTestEnvironment.cs" Link="FfmpegTestEnvironment.cs" />
+    <None Include="../Ignite.Media.Tests/Fixtures/*" Link="Fixtures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

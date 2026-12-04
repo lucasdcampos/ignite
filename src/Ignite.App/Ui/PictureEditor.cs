@@ -1,3 +1,4 @@
+using Hexa.NET.ImGui;
 using Ignite.Core.Settings;
 
 namespace Ignite.App.Ui;
@@ -11,6 +12,7 @@ internal static class PictureEditor
     private const float ChoiceWidth = 300;
     private static readonly string[] SharpnessNames = ["Off", "Low", "Medium", "High"];
     private static readonly string[] SaturationNames = ["Normal", "+15%", "+30%", "+50%"];
+    private static readonly string[] SmoothMotionNames = ["Off", "2×", "4×"];
     private static readonly int[] SaturationValues = [100, 115, 130, 150];
 
     /// <summary>The GPU filters need the Direct3D 11 renderer (docs/architecture.md#smooth-motion).</summary>
@@ -26,11 +28,19 @@ internal static class PictureEditor
             return changed ? settings with { VSync = vsync } : null;
 
         Widgets.Divider();
-        var smoothMotion = settings.SmoothMotion;
+        var imageAdjustments = settings.ImageAdjustmentsEnabled;
         changed |= Widgets.Toggle(
+            "Image adjustments",
+            compact ? "Toggle with F2 while streaming." : "Applies smooth motion, sharpness and color saturation. Toggle with F2 while streaming.",
+            ref imageAdjustments);
+
+        ImGui.BeginDisabled(!imageAdjustments);
+        Widgets.Divider();
+        var smoothMotion = (int)settings.SmoothMotion;
+        changed |= Choice(
             "Smooth motion",
-            compact ? "Shows 30 fps streams at 60 fps." : "Experimental. Shows a 30 fps stream at 60 fps: choose 30 fps in the quality. Adds about 20 ms of delay.",
-            ref smoothMotion);
+            "Experimental. Choose 30 fps in Quality. Adds about 17 ms at 2× or 25 ms at 4×, plus GPU time. Output follows the display's refresh rate.",
+            SmoothMotionNames, ref smoothMotion, compact);
 
         Widgets.Divider();
         var sharpness = (int)settings.Sharpness;
@@ -39,14 +49,16 @@ internal static class PictureEditor
         Widgets.Divider();
         var saturation = Math.Max(0, Array.IndexOf(SaturationValues, settings.SaturationPercent));
         changed |= Choice("Color saturation", "Makes colors more vivid.", SaturationNames, ref saturation, compact);
+        ImGui.EndDisabled();
 
         return changed
             ? settings with
             {
                 VSync = vsync,
-                SmoothMotion = smoothMotion,
-                Sharpness = (Sharpness)sharpness,
-                SaturationPercent = SaturationValues[saturation],
+                ImageAdjustmentsEnabled = imageAdjustments,
+                SmoothMotion = imageAdjustments ? (SmoothMotionMode)smoothMotion : settings.SmoothMotion,
+                Sharpness = imageAdjustments ? (Sharpness)sharpness : settings.Sharpness,
+                SaturationPercent = imageAdjustments ? SaturationValues[saturation] : settings.SaturationPercent,
             }
             : null;
     }

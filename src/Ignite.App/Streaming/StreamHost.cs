@@ -89,6 +89,7 @@ internal sealed class StreamHost : IAsyncDisposable
         var stream = Current!;
         var settings = _services.Settings.Current;
         stream.DecodePending();
+        _presenter.ImageAdjustmentsEnabled = settings.ImageAdjustmentsEnabled;
         _presenter.SmoothMotion = settings.SmoothMotion;
         _presenter.Enhancement = Enhancement.From(settings);
         _presenter.RefreshRate = refreshRate;

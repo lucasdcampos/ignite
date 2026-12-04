@@ -1,5 +1,6 @@
 using System.Numerics;
 using Hexa.NET.ImGui;
+using Hexa.NET.SDL3;
 using Ignite.App.Audio;
 using Ignite.App.Streaming;
 using Ignite.Core.Settings;
@@ -32,6 +33,16 @@ internal sealed class StreamOverlay
 
     /// <summary>The user applied settings that need a new session.</summary>
     public event Action? RestartRequested;
+
+    /// <summary>F2 bypasses the picture filters while playing or watching, once per key press.</summary>
+    public void HandleShortcut(in SDLEvent e, bool active)
+    {
+        if (!active || !PictureEditor.FiltersAvailable || (SDLEventType)e.Type != SDLEventType.KeyDown ||
+            e.Key.Repeat != 0 || e.Key.Scancode != SDLScancode.F2)
+            return;
+
+        _settings.Save(_settings.Current with { ImageAdjustmentsEnabled = !_settings.Current.ImageAdjustmentsEnabled });
+    }
 
     /// <param name="tab">The tab to open, or null for the one last open.</param>
     public void ToggleSettings(string? tab = null)

@@ -107,6 +107,7 @@ internal static class Program
                     haptics.Refresh();
                 if (type == SDLEventType.WindowDisplayScaleChanged)
                     Theme.Apply(host.ContentScale);
+                overlay.HandleShortcut(e, streams.Active);
                 if (type == SDLEventType.KeyDown && e.Key.Repeat == 0)
                 {
                     if (e.Key.Scancode == SDLScancode.F1 && streams.Active)

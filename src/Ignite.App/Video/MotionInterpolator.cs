@@ -7,10 +7,10 @@ using Vortice.Mathematics;
 namespace Ignite.App.Video;
 
 /// <summary>
-/// Builds the picture halfway between the two latest pictures with Direct3D 11 compute shaders
+/// Builds pictures between the two latest pictures with Direct3D 11 compute shaders
 /// (docs/architecture.md#smooth-motion). Pictures are kept as NV12 or P010 textures; each one
 /// gets a luma pyramid when it arrives, and <see cref="Interpolate"/> estimates motion from the
-/// coarsest level down and writes the midpoint into <see cref="Output"/>.
+/// coarsest level down once per pair and writes each requested position into <see cref="Output"/>.
 /// Like every use of the renderer's device, it must run on the render thread.
 /// </summary>
 internal sealed unsafe class MotionInterpolator : IDisposable
@@ -37,6 +37,7 @@ internal sealed unsafe class MotionInterpolator : IDisposable
     private PlanarTexture? _output;
     private int _latest;
     private int _count;
+    private bool _motionReady;
 
     private MotionInterpolator(ID3D11Device device, ID3D11ComputeShader[] shaders)
     {
@@ -95,14 +96,27 @@ internal sealed unsafe class MotionInterpolator : IDisposable
         BuildPyramid(picture);
     }
 
-    /// <summary>Writes the picture halfway between the previous and the newest one into <see cref="Output"/>.</summary>
-    public void Interpolate()
+    /// <summary>Writes a position between the previous (0) and newest (1) pictures into <see cref="Output"/>.</summary>
+    public void Interpolate(float position)
     {
+        if (!float.IsFinite(position) || position < 0 || position > 1)
+            throw new ArgumentOutOfRangeException(nameof(position));
         if (!HasPair || _output is null)
             throw new InvalidOperationException("Two pictures are needed.");
+        if (!_motionReady)
+            EstimateMotion();
         var previous = _pictures[1 - _latest];
         var next = _pictures[_latest];
 
+        Run(_compose, new Constants((Width / 2, Height / 2), (Width, Height), _filtered[0].Size, 2, 0, position),
+            [previous.Planes.LumaView, next.Planes.LumaView, _filtered[0].View, previous.Planes.ChromaView, next.Planes.ChromaView],
+            lumaOutput: _output.LumaAccess, chromaOutput: _output.ChromaAccess);
+    }
+
+    private void EstimateMotion()
+    {
+        var previous = _pictures[1 - _latest];
+        var next = _pictures[_latest];
         var coarsest = Levels - 1;
         var levelSize = previous.Pyramid[coarsest].Size;
         Run(_search, new Constants(_fields[coarsest].Size, levelSize, default, 1 << Levels, SearchRadius),
@@ -116,13 +130,15 @@ internal sealed unsafe class MotionInterpolator : IDisposable
             RemoveOutliers(level);
         }
 
-        Run(_compose, new Constants((Width / 2, Height / 2), (Width, Height), _filtered[0].Size, 2, 0),
-            [previous.Planes.LumaView, next.Planes.LumaView, _filtered[0].View, previous.Planes.ChromaView, next.Planes.ChromaView],
-            lumaOutput: _output.LumaAccess, chromaOutput: _output.ChromaAccess);
+        _motionReady = true;
     }
 
     /// <summary>Forgets the stored pictures, so the next one does not pair with an old one.</summary>
-    public void Reset() => _count = 0;
+    public void Reset()
+    {
+        _count = 0;
+        _motionReady = false;
+    }
 
     public void Dispose()
     {
@@ -147,6 +163,7 @@ internal sealed unsafe class MotionInterpolator : IDisposable
             Allocate(width, height, PlanarTexture.StoredFormat(format));
         _latest = 1 - _latest;
         _count++;
+        _motionReady = false;
         return _pictures[_latest];
     }
 
@@ -227,8 +244,8 @@ internal sealed unsafe class MotionInterpolator : IDisposable
 
     private static uint Groups(uint size) => (size + GroupSize - 1) / GroupSize;
 
-    [StructLayout(LayoutKind.Sequential)]
-    private readonly struct Constants((int Width, int Height) dest, (int Width, int Height) source, (int Width, int Height) parent, float levelScale, int searchRadius)
+    [StructLayout(LayoutKind.Sequential, Size = 48)]
+    private readonly struct Constants((int Width, int Height) dest, (int Width, int Height) source, (int Width, int Height) parent, float levelScale, int searchRadius, float position = 0.5f)
     {
         public readonly uint DestWidth = (uint)dest.Width;
         public readonly uint DestHeight = (uint)dest.Height;
@@ -238,6 +255,7 @@ internal sealed unsafe class MotionInterpolator : IDisposable
         public readonly uint ParentHeight = (uint)parent.Height;
         public readonly float LevelScale = levelScale;
         public readonly int SearchRadius = searchRadius;
+        public readonly float Position = position;
     }
 
     /// <summary>A single-channel or two-channel float texture that one pass writes and the next reads.</summary>

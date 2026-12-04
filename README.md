@@ -28,8 +28,8 @@ As simple as the official app (sign in, play), with real control over stream qua
 - 360p to 1080p, 30/60 fps, H.264, HEVC or HEVC HDR, bitrate up to 100 Mbps
 - Hardware video decoding (D3D11VA on Windows, VAAPI on Linux) with software fallback; H.264 on
   Windows is decoded in software, since D3D11VA cannot handle the PS5's H.264 slices
-- On Windows: optional smooth motion (30 fps streams shown at 60), sharpening and color
-  saturation, computed on the GPU
+- On Windows: optional smooth motion (2× or 4×, up to 120 fps from a 30 fps stream), sharpening
+  and color saturation, computed on the GPU; toggle all image adjustments with F2 while streaming
 - Stream controls that show when the mouse moves: volume, the PS button, connection quality,
   settings and fullscreen
 - DualSense haptics and adaptive triggers, other SDL gamepads, keyboard fallback

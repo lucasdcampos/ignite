@@ -283,6 +283,11 @@ internal sealed class SettingsScreen
         SectionTitle("Controls", "Move the mouse while playing to show the stream controls.");
         BeginGroup("shortcuts");
         Shortcut(["F1"], "Stream settings");
+        if (PictureEditor.FiltersAvailable)
+        {
+            Widgets.Divider();
+            Shortcut(["F2"], "Toggle image adjustments while streaming");
+        }
         Widgets.Divider();
         Shortcut(["F11"], "Fullscreen");
         Widgets.EndCard();

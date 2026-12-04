@@ -1,9 +1,11 @@
 using System.Numerics;
 using Hexa.NET.ImGui;
+using Hexa.NET.SDL3;
 using Ignite.App.Streaming;
 using Ignite.App.Ui;
 using Ignite.App.Video;
 using Ignite.Core.Consoles;
+using Ignite.Core.Settings;
 using Ignite.Core.Storage;
 using Ignite.Core.Updates;
 using Ignite.Protocol;
@@ -49,6 +51,122 @@ public sealed unsafe class LauncherRenderTests : IDisposable
 
         Assert.Equal(Page.Setup, shell.Page);
         Render(() => shell.Draw(null));
+    }
+
+    [Theory]
+    [InlineData(false, 1f)]
+    [InlineData(false, 1.5f)]
+    [InlineData(true, 1f)]
+    [InlineData(true, 2f)]
+    public void PictureEditorSelectsAndSavesEverySmoothMotionMode(bool compact, float scale)
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        Theme.Apply(scale);
+        uint off = 0, twice = 0, fourTimes = 0;
+        void Draw() => InWindow(() =>
+        {
+            ImGui.PushID("Smooth motion");
+            off = ImGui.GetID("Off");
+            twice = ImGui.GetID("2×");
+            fourTimes = ImGui.GetID("4×");
+            ImGui.PopID();
+            if (PictureEditor.Draw(_services.Settings.Current, compact) is { } changed)
+                _services.Settings.Save(changed);
+        });
+
+        Render(Draw);
+        foreach (var (id, expected) in new[]
+        {
+            (fourTimes, SmoothMotionMode.Fps120),
+            (twice, SmoothMotionMode.Fps60),
+            (off, SmoothMotionMode.Off),
+        })
+        {
+            ImGuiP.ActivateItemByID(id);
+            Frame(Draw);
+            Assert.Equal(expected, _services.Settings.Current.SmoothMotion);
+            Assert.Equal(expected, new SettingsStore(_services.Paths).Current.SmoothMotion);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, 1f)]
+    [InlineData(false, 1.5f)]
+    [InlineData(true, 1f)]
+    [InlineData(true, 2f)]
+    public void ImageAdjustmentsTogglePreservesValuesAndDisablesOnlyItsControls(bool compact, float scale)
+    {
+        if (!PictureEditor.FiltersAvailable)
+            return;
+        Theme.Apply(scale);
+        var original = new AppSettings { SmoothMotion = SmoothMotionMode.Fps120, Sharpness = Sharpness.High, SaturationPercent = 150, VSync = false };
+        _services.Settings.Save(original);
+        uint toggle = 0, vsync = 0;
+        var choices = new uint[3];
+        void Draw() => InWindow(() =>
+        {
+            toggle = ImGui.GetID("Image adjustments");
+            vsync = ImGui.GetID("VSync");
+            foreach (var (index, label, value) in new[] { (0, "Smooth motion", "Off"), (1, "Sharpness", "Off"), (2, "Color saturation", "Normal") })
+            {
+                ImGui.PushID(label);
+                choices[index] = ImGui.GetID(value);
+                ImGui.PopID();
+            }
+            if (PictureEditor.Draw(_services.Settings.Current, compact) is { } changed)
+                _services.Settings.Save(changed);
+        });
+
+        Render(Draw);
+        ImGuiP.ActivateItemByID(toggle);
+        Frame(Draw);
+        var disabled = original with { ImageAdjustmentsEnabled = false };
+        Assert.Equal(disabled, _services.Settings.Current);
+        foreach (var choice in choices)
+        {
+            ImGuiP.ActivateItemByID(choice);
+            Frame(Draw);
+            Assert.Equal(disabled, _services.Settings.Current);
+        }
+
+        ImGuiP.ActivateItemByID(vsync);
+        Frame(Draw);
+        Assert.Equal(disabled with { VSync = true }, _services.Settings.Current);
+
+        ImGuiP.ActivateItemByID(toggle);
+        Frame(Draw);
+        Assert.Equal(original with { VSync = true }, _services.Settings.Current);
+        Assert.Equal(_services.Settings.Current, new SettingsStore(_services.Paths).Current);
+        foreach (var choice in choices)
+        {
+            ImGuiP.ActivateItemByID(choice);
+            Frame(Draw);
+        }
+        Assert.Equal(SmoothMotionMode.Off, _services.Settings.Current.SmoothMotion);
+        Assert.Equal(Sharpness.Off, _services.Settings.Current.Sharpness);
+        Assert.Equal(100, _services.Settings.Current.SaturationPercent);
+    }
+
+    [Theory]
+    [InlineData(SDLScancode.F2, SDLEventType.KeyDown, 0, true, true)]
+    [InlineData(SDLScancode.F2, SDLEventType.KeyDown, 1, true, false)]
+    [InlineData(SDLScancode.F2, SDLEventType.KeyUp, 0, true, false)]
+    [InlineData(SDLScancode.F1, SDLEventType.KeyDown, 0, true, false)]
+    [InlineData(SDLScancode.F2, SDLEventType.KeyDown, 0, false, false)]
+    public void F2TogglesImageAdjustmentsOncePerPressDuringAStream(SDLScancode key, SDLEventType type, byte repeat, bool active, bool toggles)
+    {
+        var original = new AppSettings { SmoothMotion = SmoothMotionMode.Fps120, Sharpness = Sharpness.High, SaturationPercent = 150 };
+        _services.Settings.Save(original);
+        var overlay = new StreamOverlay(_services.Settings);
+        var e = new SDLEvent { Key = new SDLKeyboardEvent { Type = type, Scancode = key, Repeat = repeat } };
+        overlay.HandleShortcut(e, active);
+        var expected = original with { ImageAdjustmentsEnabled = !(toggles && PictureEditor.FiltersAvailable) };
+        Assert.Equal(expected, _services.Settings.Current);
+        Assert.Equal(expected, new SettingsStore(_services.Paths).Current);
+
+        overlay.HandleShortcut(e, active);
+        Assert.Equal(original, _services.Settings.Current);
     }
 
     [Theory]

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Hexa.NET.SDL3;
 using Ignite.Core.Settings;
@@ -39,6 +38,7 @@ internal sealed unsafe class VideoPresenter : IVideoFrameSink, IDisposable
     private const string CreateColorspaceProperty = "SDL.texture.create.colorspace";
 
     private readonly SDLRendererPtr _renderer;
+    private readonly TimeProvider _time;
     private readonly ID3D11Device? _device;
     private readonly ID3D11DeviceContext? _context;
     private readonly Lock _lock = new();
@@ -48,7 +48,7 @@ internal sealed unsafe class VideoPresenter : IVideoFrameSink, IDisposable
     private PictureEnhancer? _enhancer;
     private bool _enhancerFailed;
     private PictureUploader? _uploader;
-    private bool _smoothing;
+    private SmoothMotionMode _smoothingMode;
     private VideoColorSpace _smoothColorSpace;
     private PendingFrame? _pending;
     private PendingFrame? _spare;
@@ -58,9 +58,10 @@ internal sealed unsafe class VideoPresenter : IVideoFrameSink, IDisposable
     private (int Width, int Height, VideoPixelFormat Format, VideoColorSpace ColorSpace, SDLTextureAccess Access) _textureShape;
 
     /// <param name="d3d11Device">The renderer's ID3D11Device, or zero when it is not Direct3D 11.</param>
-    public VideoPresenter(SDLRendererPtr renderer, nint d3d11Device)
+    public VideoPresenter(SDLRendererPtr renderer, nint d3d11Device, TimeProvider? time = null)
     {
         _renderer = renderer;
+        _time = time ?? TimeProvider.System;
         if (d3d11Device == 0 || !OperatingSystem.IsWindows())
             return;
 
@@ -81,8 +82,11 @@ internal sealed unsafe class VideoPresenter : IVideoFrameSink, IDisposable
 
     public (int Width, int Height) VideoSize => (_textureShape.Width, _textureShape.Height);
 
+    /// <summary>Bypasses the GPU filters without changing their selected values.</summary>
+    public bool ImageAdjustmentsEnabled { get; set; } = true;
+
     /// <summary>Set by the render loop from the settings; applies from the next picture.</summary>
-    public bool SmoothMotion { get; set; }
+    public SmoothMotionMode SmoothMotion { get; set; }
 
     /// <summary>Set by the render loop from the settings; applies from the next picture. Needs Direct3D 11.</summary>
     public Enhancement Enhancement { get; set; } = new(0, 1);
@@ -90,7 +94,7 @@ internal sealed unsafe class VideoPresenter : IVideoFrameSink, IDisposable
     /// <summary>Refresh rate of the display, or 0 when unknown.</summary>
     public float RefreshRate { get; set; }
 
-    public SmoothMotionState SmoothMotionState => !SmoothMotion ? SmoothMotionState.Off
+    public SmoothMotionState SmoothMotionState => !ImageAdjustmentsEnabled || SmoothMotion == SmoothMotionMode.Off ? SmoothMotionState.Off
         : _device is null || _interpolatorFailed ? SmoothMotionState.Unavailable
         : _pacer.Interpolating ? SmoothMotionState.Active
         : SmoothMotionState.StandingBy;
@@ -207,10 +211,11 @@ internal sealed unsafe class VideoPresenter : IVideoFrameSink, IDisposable
         _device?.Dispose();
     }
 
-    /// <summary>True when smooth motion handles this frame; starts it over after it was off.</summary>
+    /// <summary>True when smooth motion handles this frame; starts it over when its mode changes.</summary>
     private bool StartSmoothing()
     {
-        var smoothing = SmoothMotion && _device is not null && !_interpolatorFailed;
+        var mode = ImageAdjustmentsEnabled ? SmoothMotion : SmoothMotionMode.Off;
+        var smoothing = mode != SmoothMotionMode.Off && _device is not null && !_interpolatorFailed;
         if (smoothing && _interpolator is null)
         {
             _interpolator = MotionInterpolator.TryCreate(_device!);
@@ -218,19 +223,19 @@ internal sealed unsafe class VideoPresenter : IVideoFrameSink, IDisposable
             smoothing = !_interpolatorFailed;
         }
 
-        if (smoothing && !_smoothing)
+        if (mode != _smoothingMode)
         {
             _pacer.Reset();
-            _interpolator!.Reset();
+            _interpolator?.Reset();
+            _smoothingMode = mode;
         }
 
-        _smoothing = smoothing;
         return smoothing;
     }
 
     private bool StartEnhancing()
     {
-        if (!Enhancement.ChangesPicture || _device is null || _enhancerFailed)
+        if (!ImageAdjustmentsEnabled || !Enhancement.ChangesPicture || _device is null || _enhancerFailed)
             return false;
         _enhancer ??= PictureEnhancer.TryCreate(_device);
         _enhancerFailed = _enhancer is null;
@@ -255,9 +260,9 @@ internal sealed unsafe class VideoPresenter : IVideoFrameSink, IDisposable
             var uploaded = _uploader.Upload(frame.Buffer, frame.Planes, frame.Width, frame.Height, frame.Format);
             Process(uploaded, 0, frame.Width, frame.Height, _uploader.Format, frame.ColorSpace, smoothing, enhancing);
         }
-        else if (smoothing && _pacer.OnRefresh(Now, RefreshInterval))
+        else if (smoothing && _pacer.OnRefresh(Now, RefreshInterval) is { } position)
         {
-            Show(_interpolator!.Latest);
+            ShowPosition(position);
         }
     }
 
@@ -281,9 +286,15 @@ internal sealed unsafe class VideoPresenter : IVideoFrameSink, IDisposable
         interpolator.Push(source, subresource, width, height, format);
         _smoothColorSpace = colorSpace;
         FramesPresented++;
-        if (_pacer.OnPicture(Now, RefreshInterval, interpolator.HasPair) == PacerAction.ShowMidpoint)
+        ShowPosition(_pacer.OnPicture(Now, RefreshInterval, interpolator.HasPair, SmoothMotion));
+    }
+
+    private void ShowPosition(float position)
+    {
+        var interpolator = _interpolator!;
+        if (position < 1)
         {
-            interpolator.Interpolate();
+            interpolator.Interpolate(position);
             Show(interpolator.Output);
             FramesInterpolated++;
         }
@@ -293,7 +304,7 @@ internal sealed unsafe class VideoPresenter : IVideoFrameSink, IDisposable
         }
     }
 
-    private static double Now => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+    private double Now => _time.GetTimestamp() / (double)_time.TimestampFrequency;
 
     private double RefreshInterval => RefreshRate > 0 ? 1 / RefreshRate : 1 / 60.0;
 

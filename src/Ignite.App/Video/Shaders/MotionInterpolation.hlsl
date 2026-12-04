@@ -3,8 +3,8 @@
 // Vectors are in full-resolution pixels and point from the previous picture to the next one.
 // Matching is bilateral: a vector is judged by sampling the previous picture half a vector
 // back and the next picture half a vector forward from the same midpoint position. The
-// midpoint picture is then built the same way, so every output pixel has a source in both
-// pictures and nothing is left as a hole.
+// field is reused at each requested time, with its midpoint coordinates adjusted before
+// sampling. Every output pixel has a source in both pictures and nothing is left as a hole.
 
 cbuffer Constants : register(b0)
 {
@@ -13,6 +13,7 @@ cbuffer Constants : register(b0)
     uint2 ParentSize;
     float LevelScale;
     int SearchRadius;
+    float Position;
 };
 
 // Level pixels covered by one motion vector. Must match MotionInterpolator.CellSize.
@@ -218,8 +219,15 @@ float2 FieldAt(float2 position)
     return lerp(lerp(a, b, t.x), lerp(d, e, t.x), t.y);
 }
 
-// Bilateral difference over the 4x4 luma pixels around a 2x2 block.
-float BlockError(float2 topLeft, float2 halfVector, float2 texel)
+// The field lives at the midpoint; find that coordinate from the requested picture's position.
+float2 FieldAtTime(float2 position)
+{
+    float2 v = FieldAt(position);
+    return FieldAt(position + (0.5 - Position) * v);
+}
+
+// Difference after warping both sources to the requested time, around a 2x2 block.
+float BlockError(float2 topLeft, float2 motion, float2 texel)
 {
     float sum = 0;
     [unroll]
@@ -229,13 +237,13 @@ float BlockError(float2 topLeft, float2 halfVector, float2 texel)
         for (int x = -1; x < 3; x++)
         {
             float2 p = topLeft + float2(x + 0.5, y + 0.5);
-            sum += abs(Prev.SampleLevel(Linear, (p - halfVector) * texel, 0) - Next.SampleLevel(Linear, (p + halfVector) * texel, 0));
+            sum += abs(Prev.SampleLevel(Linear, (p - Position * motion) * texel, 0) - Next.SampleLevel(Linear, (p + (1 - Position) * motion) * texel, 0));
         }
     }
     return sum;
 }
 
-// Builds the midpoint picture, one thread per chroma sample (2x2 luma pixels). A block that
+// Builds the requested picture, one thread per chroma sample (2x2 luma pixels). A block that
 // did not change between the pictures stands still: bilateral matching alone can look through
 // a static overlay to the moving background behind it, and the overlay would vanish. Other
 // blocks pick the vector that matches best among the smooth field, the field one cell away in
@@ -257,16 +265,16 @@ void Compose(uint3 id : SV_DispatchThreadID)
         bestError *= ZeroBias;
         float2 candidates[5] =
         {
-            FieldAt(centre),
-            FieldAt(centre + float2(-cell, 0)),
-            FieldAt(centre + float2(cell, 0)),
-            FieldAt(centre + float2(0, -cell)),
-            FieldAt(centre + float2(0, cell)),
+            FieldAtTime(centre),
+            FieldAtTime(centre + float2(-cell, 0)),
+            FieldAtTime(centre + float2(cell, 0)),
+            FieldAtTime(centre + float2(0, -cell)),
+            FieldAtTime(centre + float2(0, cell)),
         };
         [loop]
         for (int i = 0; i < 5; i++)
         {
-            float error = BlockError(topLeft, candidates[i] * 0.5, texel) * (i == 0 ? FieldBias : 1);
+            float error = BlockError(topLeft, candidates[i], texel) * (i == 0 ? FieldBias : 1);
             if (error < bestError)
             {
                 bestError = error;
@@ -275,7 +283,8 @@ void Compose(uint3 id : SV_DispatchThreadID)
         }
     }
 
-    float2 halfVector = best * 0.5;
+    float2 prevVector = best * Position;
+    float2 nextVector = best * (1 - Position);
     [unroll]
     for (int y = 0; y < 2; y++)
     {
@@ -283,11 +292,10 @@ void Compose(uint3 id : SV_DispatchThreadID)
         for (int x = 0; x < 2; x++)
         {
             float2 p = topLeft + float2(x + 0.5, y + 0.5);
-            OutLuma[id.xy * 2 + uint2(x, y)] = 0.5 * (Prev.SampleLevel(Linear, (p - halfVector) * texel, 0) + Next.SampleLevel(Linear, (p + halfVector) * texel, 0));
+            OutLuma[id.xy * 2 + uint2(x, y)] = lerp(Prev.SampleLevel(Linear, (p - prevVector) * texel, 0), Next.SampleLevel(Linear, (p + nextVector) * texel, 0), Position);
         }
     }
 
     float2 uv = (float2(id.xy) + 0.5) / float2(DestSize);
-    float2 shift = halfVector * texel;
-    OutChroma[id.xy] = 0.5 * (PrevChroma.SampleLevel(Linear, uv - shift, 0) + NextChroma.SampleLevel(Linear, uv + shift, 0));
+    OutChroma[id.xy] = lerp(PrevChroma.SampleLevel(Linear, uv - prevVector * texel, 0), NextChroma.SampleLevel(Linear, uv + nextVector * texel, 0), Position);
 }

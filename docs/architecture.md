@@ -167,8 +167,8 @@ settings panel use translucent navy backgrounds for consistent controls over the
       1080p/HEVC/15 Mbps, Quality 1080p/HEVC/30 Mbps, all 60 fps) and Custom, which shows
       resolution (360p to 1080p, since the console rejects higher resolutions), frame rate,
       video format and bitrate; hardware decoding.
-    - Display: fullscreen while playing, VSync and, on Windows, smooth motion, sharpness and
-      color saturation.
+    - Display: fullscreen while playing, VSync and, on Windows, an Image adjustments toggle
+      with smooth motion, sharpness and color saturation below it.
     - Account (PSN sign-in and sign-out), Consoles (paired consoles, forget, pair), Controls
       (the shortcuts and the keyboard layout drawn as keycaps), Advanced (highest reported
       packet loss, FFmpeg folder, the log, the data folder, running the setup again) and About
@@ -208,7 +208,7 @@ settings panel use translucent navy backgrounds for consistent controls over the
     380 dp sheet along the right edge, the window's height less 12 dp margins, that slides and
     fades in over 180 ms. It shows the console's name and the connection's quality, four
     figures (resolution, frame rate, bitrate, latency), and three tabs as a segmented control:
-    Picture (VSync, smooth motion, sharpness, color saturation; these apply at once), Quality
+    Picture (VSync, Image adjustments, smooth motion, sharpness, color saturation; these apply at once), Quality
     (the presets, Custom and hardware decoding; hidden while watching a friend's stream) and
     Details (picture size, frame rate and frames shown, bandwidth, latency, packet loss over
     the last second, decoder, smooth motion, frames recovered with FEC, frames lost, requested
@@ -268,9 +268,15 @@ settings panel use translucent navy backgrounds for consistent controls over the
 
 A console streams only the pictures the game renders: a game that runs at 30 fps sends 30
 different pictures per second even when the stream was requested at 60 fps. Smooth motion
-(off by default, "experimental" in Settings and in the stream settings, Windows only) shows a
-computed picture between every two decoded ones, so a 30 fps stream looks like 60 fps. The
-user is expected to request 30 fps, which also gives each picture twice the bitrate.
+(Windows only, experimental) offers **Off**, **2×** and **4×** in Settings and in
+the stream's Picture tab. Off is the default. The enabled modes insert one or three computed
+pictures between every two decoded ones. Request 30 fps in Quality; interpolation changes
+local presentation, not the stream requested from the console or the game's input rate.
+The multipliers describe the output relative to the source rate: a 30 fps source becomes
+60 fps at 2× or 120 fps at 4× when the display supports it.
+The `smoothMotion` setting keeps its stored names `Off`, `Fps60` (2×) and `Fps120` (4×); earlier boolean values
+still load (`true` selects `Fps60`, `false` selects `Off`). Unknown values fall back to Off
+without discarding the other settings. Changing the mode resets the stored pair and timing.
 
 - `Video/MotionInterpolator` runs Direct3D 11 compute shaders (`Video/Shaders/MotionInterpolation.hlsl`,
   compiled on first use in about 0.4 s) on the renderer's device. Every picture is stored as
@@ -286,31 +292,53 @@ user is expected to request 30 fps, which also gives each picture twice the bitr
   half of one. A small cost for straying from the parent's vector keeps flat areas still, and
   a 3x3 median after each level removes single wrong vectors.
 - Matching is bilateral: a vector is judged at the midpoint by sampling the previous picture
-  half a vector back and the next picture half a vector forward. The midpoint picture is built
-  the same way, so every pixel has a source in both pictures and there are no holes to fill.
-- The midpoint is built per 2x2 luma block. A block that did not change between the pictures
+  half a vector back and the next picture half a vector forward. This midpoint field is
+  estimated only once per pair and reused for the requested times (`t = 0.5` for 2x;
+  `t = 0.25, 0.5, 0.75` for 4x). To consult it at another time, first read a vector `v` at
+  the output position `p`, then read the field at `p + (0.5 - t) * v`. Composition samples
+  the previous picture at `p - t * v` and the next at `p + (1 - t) * v`, weighted by `1 - t`
+  and `t`. Every output pixel has a source in both pictures; there are no holes to fill.
+- Each intermediate picture is built per 2x2 luma block. A block that did not change between the pictures
   (mean luma difference under about 3 of 255 levels) stands still: bilateral matching alone
   can see through a static overlay to the moving background behind it, and a game's HUD would
   vanish from the interpolated picture. Other blocks pick the best match among the smooth
   field, the field one cell away in each direction and standing still. Luma and chroma are
   written straight into the NV12/P010 planes through typed unordered access views, and the
   result is copied into SDL's texture like a decoded picture.
-- `Video/FramePacer` shows the midpoint as soon as a picture arrives and the picture itself
-  half a picture interval later (the median of the last 9 intervals; gaps over 100 ms are
-  stalls and do not count). It interpolates only when a picture lasts at least 1.8 display
-  refreshes, so a 60 fps stream on a 60 Hz display is shown as it comes and the status says
-  "Standing by". The added delay is half a picture interval (17 ms at 30 fps) plus the GPU time.
-- Measured on an NVIDIA GTX 1660 at 1080p: 0.4 to 0.6 ms per picture for the copy and the
-  pyramid, 2.0 to 2.5 ms per interpolated picture.
+- `Video/FramePacer` shows the first intermediate picture as soon as a picture arrives,
+  followed by the remaining steps at equal intervals, ending with the real picture. The
+  source interval is the median of the last 9 arrival intervals (at least 3 samples). Gaps
+  over 100 ms are stalls: they do not affect the estimate or pair an old picture with the
+  resumed stream. Source rates above 40 fps pass through, including 60 fps in either mode.
+  Four steps need at least 3.8 display refreshes per source picture; otherwise the 4×
+  mode falls back to two steps if at least 1.8 refreshes fit. Without room for two steps,
+  pictures pass through and the status says "Standing by". Thus a 60 Hz display uses 2x
+  even in 4× mode. Missed steps are skipped and new arrivals replace pending steps,
+  avoiding a growing presentation queue. `VideoPresenter` accepts a `TimeProvider` for
+  deterministic presentation tests; production uses the system clock.
+- At 30 fps, 2x adds half a source interval (16.7 ms), while 4x adds three quarters
+  (25 ms), plus GPU work and presentation scheduling. Output intervals are 16.7 and 8.3 ms
+  respectively. The existing two source textures, one output texture and one motion field
+  are reused; each intermediate is composed when due and copied to SDL before reuse.
+- Historical measurements of the original midpoint implementation on an NVIDIA GTX 1660
+  at 1080p: 0.4 to 0.6 ms for the copy and pyramid, 2.0 to 2.5 ms for motion estimation and
+  one composition. These are not measurements of the new 4x mode.
 - Limits: the game's own motion vectors and depth are not available, so things that appear
   from behind others ghost, motion of more than about 140 pixels between pictures is not
-  found, content entering at the picture's edges smears, and a scene cut gives one blended
-  picture. Linux needs another implementation, since its SDL renderer is not Direct3D 11.
+  found, content entering at the picture's edges smears, and a scene cut gives blended
+  intermediate pictures. Four times the output rate does not add source information and
+  may make these artifacts more apparent. Linux needs another implementation, since its
+  SDL renderer is not Direct3D 11.
 
 Verified with synthetic pictures (known motion, a static overlay, NV12, P010 and planar input)
 and with decoded clips (HEVC decoded on the GPU without copies, 10-bit HEVC, H.264 decoded in
-software) presented through a hidden SDL Direct3D 11 window. Tried on a console stream at
-30 fps (GTA 6 on a PS5, 2026-12-03): the user reported that it works.
+software) presented through a hidden SDL Direct3D 11 window. The 4x extension was verified
+on 2026-12-04 with quarter-time synthetic luma/chroma/HUD checks, changing motion between
+pairs, and the three decoded clips switched through Off, 4x, 2x and Off using a simulated
+120 Hz clock on the real SDL Direct3D 11 renderer. A live PS5 session, physical 120 Hz
+pacing and full-resolution 4x GPU timings have not yet been verified. The original 2x mode
+was tried on a console stream at 30 fps (GTA 6 on a PS5, 2026-12-03): the user reported that
+it works.
 
 ## Picture enhancement
 
@@ -319,6 +347,22 @@ fit the bitrate, and the picture is scaled to the window. Sharpness (Off, Low, M
 makes it crisper, and color saturation (Normal, +15 %, +30 %, +50 %) makes colors more vivid.
 Both are off by default, in Settings and in the stream settings, Windows only, and work on
 the GPU before the picture is shown or interpolated.
+
+**Image adjustments** is the shared master toggle for smooth motion, sharpness and color
+saturation, available above those controls in Settings > Display and in the stream's Picture
+tab. `AppSettings.ImageAdjustmentsEnabled` is saved with the other preferences and defaults
+to true, including when loading older settings, so existing filter choices keep working.
+Turning it off disables the three controls and bypasses their GPU processing while retaining
+their selected values. VSync remains independently configurable. Turning it back on restores
+the saved choices without restarting the stream.
+
+**F2** toggles Image adjustments while playing or watching on Windows; it is listed in
+Settings > Controls and on the toggle itself. The shortcut handles only an initial key-down
+event, ignoring key repeats, releases and events outside an active stream. `StreamHost`
+passes the current toggle to `VideoPresenter` every render frame. The presenter skips both
+enhancement and interpolation when disabled, reports smooth motion as Off, and clears the
+stored pair and pending interpolation steps on a toggle change. The unfiltered picture is
+shown from the next decoded picture; reenabling starts with a fresh pair and cadence.
 
 - `Video/PictureEnhancer` copies each picture (from the decoder's texture array or from
   `PictureUploader`) into an NV12 or P010 texture and runs one compute shader
@@ -345,6 +389,10 @@ range's ends, in NV12, P010 and planar input), with a photo of a landscape blurr
 stream, and with decoded clips (HEVC decoded on the GPU without copies, 10-bit HEVC, H.264
 decoded in software, each with and without smooth motion) presented through a hidden SDL
 Direct3D 11 window. Not yet verified on a console stream.
+The master toggle was verified on the same three clip formats by comparing disabled output
+pixel for pixel with a separate unfiltered presenter, checking that pending intermediate
+pictures are canceled, and reenabling all saved filters during playback. Live console
+validation of the toggle remains pending.
 
 ## Internet connection
 
@@ -621,9 +669,19 @@ tests check the one-second sampling boundary and exact bandwidth without wall-cl
 - Relay tests forward real datagrams and TCP connections between loopback sockets that play
   the client and the console. Spectator tests run a link and a listener over loopback and
   feed console packets encrypted with a known key to a relayed session.
-- Smooth motion tests move a synthetic picture by known amounts and check that the interpolated
-  picture shows it halfway with a static overlay left in place (they need a Direct3D 11
-  device, hardware or WARP, and do nothing without one); frame pacing has unit tests.
+- Smooth motion tests move a synthetic picture by known amounts and check luma and chroma
+  at each quarter with a static overlay left in place, including repeated compositions and
+  new pairs with different motion (they need a Direct3D 11 device, hardware or WARP, and do
+  nothing without one). Frame pacing tests cover both modes, display fallback, missed steps,
+  jitter, stalls and pass-through of 60 fps streams. Presentation tests decode the media
+  fixtures through a hidden SDL Direct3D 11 window, switching all modes with a controlled
+  120 Hz clock; they report that presentation was not exercised outside Windows or with
+  SDL's dummy video driver, which CI uses because it has no display. UI tests activate all three choices in the full and compact picture editor
+  and check their persistence; settings tests also load the earlier boolean values. Master
+  toggle tests check preservation of the three filter values, disabled controls, independent
+  VSync, persistence and older settings. F2 tests cover single presses, repeats, releases,
+  unrelated keys and inactive streams. Native presentation tests compare bypassed output
+  pixel for pixel with unfiltered output and check that all saved filters resume.
   Picture enhancement tests check that a soft edge gets steeper and fine texture gains
   contrast while every pixel stays near the range of its neighbourhood, flat areas and chroma
   stay unchanged, stronger settings sharpen more, and saturation scales chroma around grey

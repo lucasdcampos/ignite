@@ -8,7 +8,7 @@ namespace Ignite.App.Tests;
 
 /// <summary>
 /// Moves a synthetic textured picture by a known amount and checks that the interpolated
-/// picture shows it halfway, with a static overlay (like a game's HUD) left in place.
+/// pictures show it at each quarter, with a static overlay (like a game's HUD) left in place.
 /// </summary>
 public sealed class MotionInterpolatorTests(ITestOutputHelper output)
 {
@@ -17,13 +17,25 @@ public sealed class MotionInterpolatorTests(ITestOutputHelper output)
     private static readonly (int X, int Y, int Width, int Height) Hud = (40, 280, 160, 48);
 
     [Theory]
-    [InlineData(24, -10, VideoPixelFormat.Nv12)]
-    [InlineData(-7, 5, VideoPixelFormat.Nv12)]
-    [InlineData(100, 30, VideoPixelFormat.Nv12)]
-    [InlineData(0, 0, VideoPixelFormat.Nv12)]
-    [InlineData(24, -10, VideoPixelFormat.Yuv420P)]
-    [InlineData(24, -10, VideoPixelFormat.P010)]
-    public void MovingPictureIsShownHalfwayAndTheOverlayStays(int dx, int dy, VideoPixelFormat format)
+    [InlineData(24, -10, VideoPixelFormat.Nv12, 0.25f)]
+    [InlineData(24, -10, VideoPixelFormat.Nv12, 0.5f)]
+    [InlineData(24, -10, VideoPixelFormat.Nv12, 0.75f)]
+    [InlineData(-7, 5, VideoPixelFormat.Nv12, 0.25f)]
+    [InlineData(-7, 5, VideoPixelFormat.Nv12, 0.5f)]
+    [InlineData(-7, 5, VideoPixelFormat.Nv12, 0.75f)]
+    [InlineData(100, 30, VideoPixelFormat.Nv12, 0.25f)]
+    [InlineData(100, 30, VideoPixelFormat.Nv12, 0.5f)]
+    [InlineData(100, 30, VideoPixelFormat.Nv12, 0.75f)]
+    [InlineData(0, 0, VideoPixelFormat.Nv12, 0.25f)]
+    [InlineData(0, 0, VideoPixelFormat.Nv12, 0.5f)]
+    [InlineData(0, 0, VideoPixelFormat.Nv12, 0.75f)]
+    [InlineData(24, -10, VideoPixelFormat.Yuv420P, 0.25f)]
+    [InlineData(24, -10, VideoPixelFormat.Yuv420P, 0.5f)]
+    [InlineData(24, -10, VideoPixelFormat.Yuv420P, 0.75f)]
+    [InlineData(24, -10, VideoPixelFormat.P010, 0.25f)]
+    [InlineData(24, -10, VideoPixelFormat.P010, 0.5f)]
+    [InlineData(24, -10, VideoPixelFormat.P010, 0.75f)]
+    public void MovingPictureIsShownAtTheRequestedTimeAndTheOverlayStays(int dx, int dy, VideoPixelFormat format, float position)
     {
         if (!GpuPictures.TryCreateDevice(out var device))
         {
@@ -44,11 +56,11 @@ public sealed class MotionInterpolatorTests(ITestOutputHelper output)
             Assert.False(interpolator.HasPair);
             Upload(interpolator, uploader, texture, dx, dy, format);
             Assert.True(interpolator.HasPair);
-            interpolator.Interpolate();
+            interpolator.Interpolate(position);
 
-            var luma = GpuPictures.Read(device, interpolator.Output, Width, Height).Luma;
-            var margin = (Math.Max(Math.Abs(dx), Math.Abs(dy)) / 2) + 24;
-            double motionError = 0, blendError = 0, hudError = 0;
+            var (luma, chroma) = GpuPictures.Read(device, interpolator.Output, Width, Height);
+            var margin = Math.Max(Math.Abs(dx), Math.Abs(dy)) + 24;
+            double motionError = 0, blendError = 0, hudError = 0, chromaError = 0;
             int motionCount = 0, hudCount = 0;
             for (var y = margin; y < Height - margin; y++)
             {
@@ -57,8 +69,15 @@ public sealed class MotionInterpolatorTests(ITestOutputHelper output)
                     if (InHud(x, y, 16))
                         continue;
                     var actual = luma[(y * Width) + x];
-                    motionError += Math.Abs(actual - texture.Luma(x - (dx / 2.0), y - (dy / 2.0)));
-                    blendError += Math.Abs(((texture.Luma(x, y) + texture.Luma(x - dx, y - dy)) / 2) - texture.Luma(x - (dx / 2.0), y - (dy / 2.0)));
+                    var expected = texture.Luma(x - (dx * position), y - (dy * position));
+                    motionError += Math.Abs(actual - expected);
+                    blendError += Math.Abs(((1 - position) * texture.Luma(x, y)) + (position * texture.Luma(x - dx, y - dy)) - expected);
+                    if (x % 2 == 0 && y % 2 == 0)
+                    {
+                        var index = ((y / 2) * Width) + x;
+                        chromaError += Math.Abs(chroma[index] - texture.ChromaU((x / 2.0) - (dx * position / 2), (y / 2.0) - (dy * position / 2)));
+                        chromaError += Math.Abs(chroma[index + 1] - texture.ChromaV((x / 2.0) - (dx * position / 2), (y / 2.0) - (dy * position / 2)));
+                    }
                     motionCount++;
                 }
             }
@@ -75,12 +94,51 @@ public sealed class MotionInterpolatorTests(ITestOutputHelper output)
             motionError /= motionCount;
             blendError /= motionCount;
             hudError /= hudCount;
-            output.WriteLine($"Mean error: interpolated {motionError:0.00}, plain blend {blendError:0.00}, overlay {hudError:0.00} (8-bit levels)");
+            chromaError /= motionCount / 2.0;
+            output.WriteLine($"Position {position}: mean error: interpolated {motionError:0.00}, plain blend {blendError:0.00}, overlay {hudError:0.00}, chroma {chromaError:0.00} (8-bit levels)");
 
             Assert.True(motionError < 3, $"Interpolated picture is off by {motionError:0.00} levels on average.");
             if (dx != 0 || dy != 0)
                 Assert.True(motionError < blendError / 4, "Interpolation is not much better than blending.");
             Assert.True(hudError < 3, $"The static overlay moved: off by {hudError:0.00} levels on average.");
+            Assert.True(chromaError < 2, $"Chroma is off by {chromaError:0.00} levels on average.");
+        }
+    }
+
+    [Fact]
+    public void EachPairCanBeComposedRepeatedlyAndNewPicturesReplaceItsMotion()
+    {
+        if (!GpuPictures.TryCreateDevice(out var device))
+            return;
+        using (device)
+        {
+            using var interpolator = MotionInterpolator.TryCreate(device)!;
+            using var uploader = new PictureUploader(device);
+            var texture = new Texture(seed: 7);
+            Upload(interpolator, uploader, texture, 0, 0, VideoPixelFormat.Nv12);
+            Upload(interpolator, uploader, texture, 24, 0, VideoPixelFormat.Nv12);
+            foreach (var nextX in new[] { 24, -16 })
+            {
+                var previousX = nextX == 24 ? 0 : 24;
+                if (nextX != 24)
+                    Upload(interpolator, uploader, texture, nextX, 0, VideoPixelFormat.Nv12);
+                foreach (var position in new[] { 0.25f, 0.5f, 0.75f, 0.25f })
+                {
+                    interpolator.Interpolate(position);
+                    var luma = GpuPictures.Read(device, interpolator.Output, Width, Height).Luma;
+                    var shift = previousX + ((nextX - previousX) * position);
+                    double error = 0;
+                    for (var y = 80; y < 240; y++)
+                        for (var x = 100; x < 540; x++)
+                            error += Math.Abs(luma[(y * Width) + x] - texture.Luma(x - shift, y));
+                    error /= 160 * 440;
+                    Assert.True(error < 3, $"Pair {previousX} to {nextX} at {position}: error {error:0.00}.");
+                }
+            }
+
+            interpolator.Reset();
+            Assert.False(interpolator.HasPair);
+            Assert.Throws<InvalidOperationException>(() => interpolator.Interpolate(0.5f));
         }
     }
 
