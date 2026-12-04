@@ -166,8 +166,8 @@ technical options stay behind "Customize" and "Advanced".
   ended the stream. A stream that ended in silence is connected again once by `StreamHost`
   ("The connection was lost. Reconnecting..."); a second loss before the new stream plays
   ends on the launcher.
-- While the console reports that it cannot display the picture (`RP-Prohibit`, or the ctrl
-  display state messages), a notice at the top of the stream says that the PS5 hides this
+- While the console reports that it cannot display the picture (the ctrl
+  [display state](protocol/06-ctrl.md#display-state) messages), a notice at the top of the stream says that the PS5 hides this
   screen, since the picture is then the console's blocked screen. Its width is set before it is
   drawn (the text's width, at most 640 dp and the window minus 16 dp margins) and only its height
   follows the text, which wraps between words beside the icon; an auto-sized window would

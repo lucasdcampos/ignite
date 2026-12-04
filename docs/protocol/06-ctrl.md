@@ -60,7 +60,7 @@ Status `200` means success. Headers:
 | Header | Meaning |
 |---|---|
 | `RP-Server-Type` | Base64 of 16 bytes. Decrypt with the **remote** counter (this consumes remote counter 0). Byte 0: `0` PS4, `1` PS4 Pro, `2` PS5. |
-| `RP-Prohibit` | `1` means the current content cannot be streamed (the console shows a blocked screen). |
+| `RP-Prohibit` | Read but not used. It was taken to mean "the content cannot be streamed", but no client is known to act on it, and nothing confirms that meaning. |
 
 Any bytes received after the header block already belong to the ctrl message stream.
 
@@ -95,14 +95,29 @@ with its next remote counter.
 | `0x0013` | client → console | Enable DualSense features | `00 40 00` |
 | `0x0011` | client → console | Sent together with `0x13` | 16 bytes, see below |
 | `0x0910` | client → console | Display devices | 4 zero bytes |
-| `0x0001` | console → client | Display state A | byte 0: `1` cannot display, `0` can display |
-| `0x0016` | console → client | Display state B | `01 FF` means cannot display |
+| `0x0001` | console → client | Display state A | byte 0: `1` or `0`, see [display state](#display-state) |
+| `0x0016` | console → client | Display state B | 2+ bytes, see [display state](#display-state) |
 | `0x0030` | client → console | Microphone connect | `00 00` |
 | `0x0036` | client → console | Microphone mute toggle | 4 bytes |
 | `0x000D`, `0x0020`–`0x0025` | both | On-screen keyboard | Out of scope for Ignite |
 
 The known working `0x0011` payload is
 `A0 AB 51 BD D1 7E 00 00 FF FF FF FF FF 00 00 00`; its meaning is unknown.
+
+## Display state
+
+When the screen shows content that cannot be streamed, the console replaces the picture with a
+blocked screen and says so with two messages. Their payloads only mean something together:
+
+1. Display state A with byte 0 = `1` arms the check; on its own it hides nothing. A normal
+   stream receives it too.
+2. A following display state B whose first two bytes are **not** `01 FF` means the screen is
+   now hidden.
+3. Display state B `01 FF` ends that state of B, and display state A `0` (while B is not in
+   that state) means the picture is shown again.
+
+A client that took A = `1` or B = `01 FF` alone as "cannot display" warned about a blocked
+screen during normal streams.
 
 ## Session flow on the ctrl channel
 

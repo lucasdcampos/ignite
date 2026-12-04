@@ -146,8 +146,10 @@ public class SessionTests
 
             ulong consoleCounter = 0;
             await stream.WriteAsync(Frame(CtrlMessageType.SessionId, consoleCipher.Encrypt(consoleCounter++, Encoding.ASCII.GetBytes("J" + ValidSessionId))), timeout.Token);
-            await stream.WriteAsync(Frame(CtrlMessageType.DisplayB, consoleCipher.Encrypt(consoleCounter++, [0x01, 0xFF])), timeout.Token);
+            await stream.WriteAsync(Frame(CtrlMessageType.DisplayA, consoleCipher.Encrypt(consoleCounter++, [0x01])), timeout.Token);
+            await stream.WriteAsync(Frame(CtrlMessageType.DisplayB, consoleCipher.Encrypt(consoleCounter++, [0x00, 0x00])), timeout.Token);
             await blocked.Task.WaitAsync(timeout.Token);
+            await stream.WriteAsync(Frame(CtrlMessageType.DisplayB, consoleCipher.Encrypt(consoleCounter++, [0x01, 0xFF])), timeout.Token);
             await stream.WriteAsync(Frame(CtrlMessageType.DisplayA, consoleCipher.Encrypt(consoleCounter++, [0x00])), timeout.Token);
             await shown.Task.WaitAsync(timeout.Token);
 
@@ -169,6 +171,41 @@ public class SessionTests
         await ctrl.GoToRestAsync(timeout.Token);
         await console;
         listener.Stop();
+    }
+
+    [Fact]
+    public void DisplayState_StaysShownDuringANormalStream()
+    {
+        var display = new DisplayState();
+
+        display.OnStateA(1);
+        display.OnStateB(displayable: true);
+        Assert.False(display.Hidden);
+        display.OnStateA(0);
+        display.OnStateB(displayable: true);
+        Assert.False(display.Hidden);
+    }
+
+    [Fact]
+    public void DisplayState_HidesOnlyWhenStateBFollowsStateA()
+    {
+        var display = new DisplayState();
+
+        display.OnStateB(displayable: false);
+        Assert.False(display.Hidden);
+
+        display.OnStateA(1);
+        display.OnStateB(displayable: false);
+        Assert.True(display.Hidden);
+
+        // A 0 while B still reports the blocked screen keeps it hidden.
+        display.OnStateA(0);
+        Assert.True(display.Hidden);
+
+        display.OnStateB(displayable: true);
+        Assert.True(display.Hidden);
+        display.OnStateA(0);
+        Assert.False(display.Hidden);
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition, CancellationToken cancellationToken)

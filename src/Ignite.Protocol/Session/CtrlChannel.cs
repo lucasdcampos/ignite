@@ -47,6 +47,7 @@ public sealed class CtrlChannel : IAsyncDisposable
     private Task? _readLoop;
     private Task? _keepAlive;
     private LoginPasscodeProvider? _passcodeProvider;
+    private readonly DisplayState _display = new();
 
     private CtrlChannel(ICtrlTransport transport, RpCipher cipher, ulong localCounter, bool overInternet)
     {
@@ -59,14 +60,14 @@ public sealed class CtrlChannel : IAsyncDisposable
     /// <summary>Console type from RP-Server-Type: 0 PS4, 1 PS4 Pro, 2 PS5.</summary>
     public int? ServerType { get; private set; }
 
-    /// <summary>The content on screen cannot be streamed (RP-Prohibit); the console shows a blocked screen.</summary>
+    /// <summary>The RP-Prohibit header of the ctrl response; its meaning is not confirmed (docs/protocol/06-ctrl.md).</summary>
     public bool StreamingProhibited { get; private set; }
 
-    /// <summary>The console reported that it cannot display the picture right now, or null before any report.</summary>
-    public bool? DisplayBlocked { get; private set; }
-
-    /// <summary>The console shows a blocked screen instead of the picture.</summary>
-    public bool ScreenHidden => StreamingProhibited || DisplayBlocked == true;
+    /// <summary>
+    /// The console shows a blocked screen instead of the picture, because the content cannot be
+    /// streamed (docs/protocol/06-ctrl.md#display-state).
+    /// </summary>
+    public bool ScreenHidden => _display.Hidden;
 
     /// <summary>Completes when the console closes the channel or it fails.</summary>
     public Task Closed => _closed.Task;
@@ -356,10 +357,10 @@ public sealed class CtrlChannel : IAsyncDisposable
                 await AnswerLoginAsync(previousAttemptFailed: true, cancellationToken);
                 break;
             case CtrlMessageType.DisplayA when payload.Length > 0:
-                DisplayBlocked = payload[0] == 1;
+                _display.OnStateA(payload[0]);
                 break;
             case CtrlMessageType.DisplayB when payload.Length > 1:
-                DisplayBlocked = payload[0] == 0x01 && payload[1] == 0xFF;
+                _display.OnStateB(payload[0] == 0x01 && payload[1] == 0xFF);
                 break;
         }
     }
