@@ -60,9 +60,10 @@ public sealed class FileLogTests : IDisposable
     }
 
     [Fact]
-    public void RunsWithoutAFileWhenTheLogIsHeldElsewhere()
+    public void RunsWithoutAFileWhenTheLogCannotBeOpened()
     {
-        using var held = new FileStream(LogPath, FileMode.Create, FileAccess.Write, FileShare.None);
+        // Unix permits renaming an open file, so an exclusive handle cannot prevent rotation.
+        Directory.CreateDirectory(LogPath);
         using var log = new FileLog(LogPath);
         log.CreateLogger("Program").Log(LogLevel.Error, "lost");
         Assert.Equal("", log.ReadTail(1000));

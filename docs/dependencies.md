@@ -49,6 +49,15 @@ application directory, the usual install locations (winget, scoop, chocolatey, M
 `/usr/lib`...) and the `PATH`. Only libavcodec 63 (FFmpeg 9) is accepted. Media tests are
 skipped when no FFmpeg is found.
 
+## Linux system video libraries
+
+The bundled FFmpeg uses system video-loader libraries on Linux, even when a test decodes in
+software. Ubuntu CI and release runners install `libva-drm2`, `libva-x11-2` (libva, MIT),
+`libvdpau1` (libvdpau, MIT), `libvulkan1` (Vulkan loader, Apache-2.0) and
+`ocl-icd-libopencl1` (OpenCL ICD loader, BSD-2-Clause). The VA libraries pull in `libva2` and
+the DRM loader. These remain system dependencies; the packages are not copied into Ignite's
+release. The loaders provide API entry points, not a GPU or hardware codec support.
+
 ## Rules
 
 - Prefer MIT, BSD, Apache-2.0, zlib or MPL-2.0 dependencies. Fonts may also use the SIL Open

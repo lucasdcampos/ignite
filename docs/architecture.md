@@ -597,6 +597,17 @@ the protocol documents into public pages. The repository's Pages source must be 
 Linux for each push to `main` and each pull request. SDL uses its dummy video and audio drivers
 there, since the runners have neither.
 
+The Linux CI and release jobs install FFmpeg's system video-loader libraries before running
+tests (see [dependencies](dependencies.md#linux-system-video-libraries)). GPU filter array-slice
+tests require a hardware device with video decoder profiles, since WARP cannot create decoder
+texture arrays; the remaining GPU filter tests can still run on WARP. Zero-copy tests first
+query the HEVC Main/Main10 decoder profile and output
+format; they report when that hardware path is unavailable rather than treating any D3D11
+device as a decoder. The log-open failure test uses a directory at the log path, since Unix
+permits rotating files even when another handle has them open. Feedback timing tests advance
+an injected clock and wait for observed packets with a bounded timeout, avoiding packet-count
+assertions tied to the runner's scheduling speed.
+
 - Protocol code is tested with known-answer vectors produced by a reference implementation
   (inputs chosen by us, only the outputs are kept) and with in-process fake consoles that
   play the console side of each exchange over loopback sockets.

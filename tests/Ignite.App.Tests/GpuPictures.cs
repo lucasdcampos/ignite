@@ -7,15 +7,26 @@ namespace Ignite.App.Tests;
 /// <summary>Builds pictures in memory and reads GPU pictures back, for the GPU filter tests.</summary>
 internal static class GpuPictures
 {
-    public static bool TryCreateDevice(out ID3D11Device device)
+    public static bool TryCreateDevice(out ID3D11Device device, bool requireVideoDecoder = false)
     {
         device = null!;
         if (!OperatingSystem.IsWindows())
             return false;
-        foreach (var driver in new[] { DriverType.Hardware, DriverType.Warp })
+        foreach (var driver in requireVideoDecoder ? new[] { DriverType.Hardware } : new[] { DriverType.Hardware, DriverType.Warp })
         {
-            if (D3D11.D3D11CreateDevice(null, driver, DeviceCreationFlags.None, [FeatureLevel.Level_11_1, FeatureLevel.Level_11_0], out var created).Success)
+            var flags = requireVideoDecoder ? DeviceCreationFlags.VideoSupport : DeviceCreationFlags.None;
+            if (D3D11.D3D11CreateDevice(null, driver, flags, [FeatureLevel.Level_11_1, FeatureLevel.Level_11_0], out var created).Success)
             {
+                if (requireVideoDecoder)
+                {
+                    using var video = created!.QueryInterfaceOrNull<ID3D11VideoDevice>();
+                    if (video is null || video.VideoDecoderProfileCount == 0)
+                    {
+                        created.Dispose();
+                        continue;
+                    }
+                }
+
                 device = created!;
                 return true;
             }

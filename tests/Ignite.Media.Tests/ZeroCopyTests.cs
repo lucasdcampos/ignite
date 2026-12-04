@@ -23,6 +23,12 @@ public class ZeroCopyTests(ITestOutputHelper output)
         using (device)
         using (context)
         {
+            if (!SupportsHevc(device, expectedFormat))
+            {
+                output.WriteLine($"No hardware HEVC decoder for {expectedFormat}; zero-copy not exercised.");
+                return;
+            }
+
             using (var multithread = context.QueryInterface<ID3D11Multithread>())
                 multithread.SetMultithreadProtected(true);
 
@@ -73,6 +79,25 @@ public class ZeroCopyTests(ITestOutputHelper output)
         var result = D3D11.D3D11CreateDevice(
             null, DriverType.Hardware, DeviceCreationFlags.VideoSupport, [FeatureLevel.Level_11_0], out device!, out context!);
         return result.Success;
+    }
+
+    private static bool SupportsHevc(ID3D11Device device, VideoPixelFormat format)
+    {
+        using var video = device.QueryInterfaceOrNull<ID3D11VideoDevice>();
+        if (video is null)
+            return false;
+        // D3D11_DECODER_PROFILE_HEVC_VLD_MAIN and MAIN10 from the Windows SDK's d3d11.h.
+        var profile = format == VideoPixelFormat.P010
+            ? new Guid("107af0e0-ef1a-4d19-aba8-67a163073d13")
+            : new Guid("5b11d51b-2f4c-4452-bcc3-09f2a1160cc0");
+        var dxgiFormat = format == VideoPixelFormat.P010 ? Format.P010 : Format.NV12;
+        for (uint i = 0; i < video.VideoDecoderProfileCount; i++)
+        {
+            if (video.GetVideoDecoderProfile(i, out var candidate).Success && candidate == profile)
+                return video.CheckVideoDecoderFormat(profile, dxgiFormat, out var supported).Success && supported;
+        }
+
+        return false;
     }
 
     private static unsafe byte[] ReadLuma(ID3D11Device device, ID3D11DeviceContext context, GpuVideoFrame frame)

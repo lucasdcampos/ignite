@@ -65,7 +65,7 @@ public class InputTests
         {
             sender.Update(ControllerState.Idle with { Buttons = ControllerButtons.Cross });
             sender.Update(ControllerState.Idle);
-            await Task.Delay(450);
+            await transport.WaitForPacketsAsync(TakionPacketType.FeedbackHistory, 4, sequence: 1);
         }
 
         var history = transport.Packets.Where(p => p.Type == TakionPacketType.FeedbackHistory).ToList();
@@ -82,16 +82,40 @@ public class InputTests
     public async Task FeedbackSender_SendsStateAtLeastEvery200Milliseconds()
     {
         var transport = new RecordingTransport();
-        await using (new FeedbackSender(transport))
-            await Task.Delay(700);
+        var clock = new FeedbackClock();
+        await using (new FeedbackSender(transport, clock))
+        {
+            await transport.WaitForPacketsAsync(TakionPacketType.FeedbackState, 1);
+            for (var count = 2; count <= 4; count++)
+            {
+                clock.Advance(TimeSpan.FromMilliseconds(200));
+                await transport.WaitForPacketsAsync(TakionPacketType.FeedbackState, count);
+            }
+        }
 
         var states = transport.Packets.Count(p => p.Type == TakionPacketType.FeedbackState);
-        Assert.InRange(states, 3, 6);
+        Assert.Equal(4, states);
+    }
+
+    private sealed class FeedbackClock : TimeProvider
+    {
+        private long _ticks = TimeSpan.TicksPerSecond;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => Interlocked.Read(ref _ticks);
+        public void Advance(TimeSpan elapsed) => Interlocked.Add(ref _ticks, elapsed.Ticks);
     }
 
     private sealed class RecordingTransport : IFeedbackTransport
     {
         public ConcurrentQueue<(TakionPacketType Type, ushort Sequence, byte CountMinusOne, byte[] Payload)> Packets { get; } = new();
+
+        public async Task WaitForPacketsAsync(TakionPacketType type, int count, ushort? sequence = null)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (Packets.Count(p => p.Type == type && (sequence is null || p.Sequence == sequence)) < count)
+                await Task.Delay(10, timeout.Token);
+        }
 
         public Task SendFeedbackAsync(TakionPacketType type, ushort sequenceNumber, byte countMinusOne, ReadOnlyMemory<byte> payload, CancellationToken cancellationToken)
         {

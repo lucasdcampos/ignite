@@ -107,8 +107,11 @@ public sealed class MotionInterpolatorTests(ITestOutputHelper output)
     [Fact]
     public unsafe void DecoderPictureIsTakenFromItsTextureArraySlice()
     {
-        if (!GpuPictures.TryCreateDevice(out var device))
+        if (!GpuPictures.TryCreateDevice(out var device, requireVideoDecoder: true))
+        {
+            output.WriteLine("No hardware D3D11 video decoder; decoder texture arrays not exercised.");
             return;
+        }
         using (device)
         {
             using var interpolator = MotionInterpolator.TryCreate(device)!;
