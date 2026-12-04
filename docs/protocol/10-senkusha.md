@@ -86,6 +86,9 @@ take part in the tests streams as before. The results go into the launch spec (`
 is `mtu_in`) and the `BIG` message is split into chunks of at most `min(mtu_in, mtu_out) − 50`
 bytes ([stream connection](09-stream-connection.md)).
 
+The exchange above follows a client that is known to run these tests against PS5 consoles,
+on a LAN and on the punched data path; Ignite has not yet run them against a console.
+
 ## Takion v7 AV header
 
 Used only by senkusha probes. Same field order as v12 (see [Video](11-video.md)) but the

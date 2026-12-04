@@ -328,8 +328,8 @@ Verified on 2026-11-29 against a PS5 from a client on the console's own network:
 session (with a token from a sign-in that sent the client duid; an older token gets HTTP 403 on
 the push channel), both punched paths (selected through the LAN candidate), registration,
 session request and ctrl over RUDP, senkusha, and a 60 fps H.264 stream with audio. Not yet
-verified: a connection through real NATs (client on another network) and the login passcode
-over RUDP.
+verified: a connection through real NATs (client on another network), the login passcode
+over RUDP, and senkusha's MTU tests ([senkusha](protocol/10-senkusha.md#mtu-tests)).
 
 ## One list of consoles
 
@@ -350,6 +350,11 @@ pairing, as with the official app. The home screen therefore shows one list:
   internet; every other console PSN lists with Remote Play on is played through PSN, which
   also wakes it from rest mode.
 - Pairing stays available, and is the only way without a PSN refresh token.
+
+Verified on 2026-12-04 with a real account: PSN listed `PS5-838`, the name of the paired
+console, so both became one card. Not yet verified, because the console was off: starting a
+stream from a card PSN alone lists, and the features that came with this list (rest mode on
+disconnect, the blocked-screen notice, reconnecting after a lost connection).
 
 ## Console sharing
 

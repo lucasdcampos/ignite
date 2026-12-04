@@ -13,8 +13,7 @@
 </p>
 
 An open source PlayStation 5 Remote Play client for Windows and Linux, written in C# / .NET.
-As simple as the official app (sign in, pair your PS5, play), with real control over stream
-quality.
+As simple as the official app (sign in, play), with real control over stream quality.
 
 <p align="center">
   <img src="docs/images/home.png" alt="Ignite home screen with a PS5 ready to play">
@@ -22,12 +21,19 @@ quality.
 
 ## Features
 
-- Guided first-run setup: PSN sign-in, pairing and quality
-- Automatic discovery of consoles on the local network, wake from rest mode
+- Sign in with PlayStation Network and play: the consoles of your account show up by
+  themselves, at home or from any other network, with no VPN or open router ports
+- Optional pairing with a PIN for faster connections on your home network, discovery of
+  consoles on the network, wake from rest mode
 - 360p to 1080p, 30/60 fps, H.264, HEVC or HEVC HDR, bitrate up to 100 Mbps
 - Hardware video decoding (D3D11VA on Windows, VAAPI on Linux) with software fallback; H.264 on
   Windows is decoded in software, since D3D11VA cannot handle the PS5's H.264 slices
+- On Windows: optional smooth motion (30 fps streams shown at 60), sharpening and color
+  saturation, computed on the GPU
 - DualSense haptics and adaptive triggers, other SDL gamepads, keyboard fallback
+- Console sharing: let a friend play your console through your computer over a VPN, and watch
+  their stream
+- A log of each connection (Settings > Advanced > Copy the log) to attach to bug reports
 
 ## Download
 
