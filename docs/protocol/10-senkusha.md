@@ -23,7 +23,7 @@ to port 9297, and that socket stays open afterwards for the stream connection
 5. MTU-in and MTU-out tests (below).
 6. `DISCONNECT`, close.
 
-Each wait times out after 5 s. If the probe fails, falling back to `mtu = 1454` and
+Each wait times out after 5 s, except the MTU tests' own (below). If the probe fails, falling back to `mtu = 1454` and
 `rtt = 1 ms` is reasonable on a LAN. Over the internet Ignite falls back to `rtt = 30 ms`,
 a typical internet round trip, with the same MTU.
 
@@ -58,24 +58,33 @@ before continuing.
 
 ## MTU tests
 
-Search range 576–1454 bytes, 3 retries per step, per-step timeout = `5 × RTT` clamped to
-5–500 ms.
+Sizes are IP packet sizes: 28 bytes of IPv4 + UDP headers plus the datagram. Search range
+576–1454, 3 attempts per size, per-attempt timeout = `5 × RTT` clamped to 5–500 ms. The
+probes are sent with the IP "don't fragment" flag, so a size the path cannot carry is lost
+instead of fragmented.
 
-- **MTU in** (console → client): binary search. For each candidate size send
-  `MTU_COMMAND { id, mtu_req = size, num = 1 }`; if the console's probe packet of that size
-  arrives, the size works. The largest working size is `mtu_in`.
-- **MTU out** (client → console): binary search where the client sends padded v7 AV
-  packets of the candidate size and reports with `CLIENT_MTU_COMMAND`
-  (`mtu_req`, `mtu_down = mtu_in`); the console answers with its own
-  `CLIENT_MTU_COMMAND` confirming whether it received the probe. The largest working size
-  is `mtu_out`.
+Both tests use the same binary search: `min = 576`, `max = 1454`, `cur` = the starting size.
+While `max − min > 1`: try `cur` up to 3 times; on success `min = cur`, otherwise
+`max = cur`; then `cur = min + (max − min) / 2`. The result is `min`.
 
-Size accounting: an IP packet is 28 bytes of IPv4 + UDP headers plus the datagram; the v7
-AV header is 0x12 bytes.
+- **MTU in** (console → client), starting at 1454. Each attempt takes the next request id
+  (1, 2, 3, ...) and sends `MTU_COMMAND { id, mtu_req = cur, num = 1 }`. The console answers
+  with a v7 **video** AV packet of that size whose frame index is the request id; its arrival
+  means the size works. Packets with another frame index belong to earlier attempts.
+- **MTU out** (client → console), starting at `mtu_in`:
+  1. Send `CLIENT_MTU_COMMAND { id = 1, state = true, mtu_req = mtu_in, mtu_down = mtu_in }`
+     and wait (5 s) for the console's `CLIENT_MTU_COMMAND` with `id = 1`. `MTU_COMMAND`s that
+     still arrive meanwhile are ignored.
+  2. Binary search with RTT pings (the v7 audio packet above, attempt number as ping index,
+     a fresh tag each attempt) padded to `cur − 28` bytes. The echoed ping means the size
+     works.
+  3. Send `CLIENT_MTU_COMMAND { id = 2, state = false, mtu_req = max, mtu_down = mtu_in }`.
 
-The exact reply semantics of the MTU commands must be confirmed against a real console.
-Ignite currently implements only the RTT test and reports `mtu = 1454` for both directions;
-implement the MTU tests once they can be observed on a console, and update this section.
+Ignite keeps the defaults (1454) when no `MTU_COMMAND` was answered at all, and uses
+`mtu_in` as `mtu_out` when the console does not confirm step 1, so a console that does not
+take part in the tests streams as before. The results go into the launch spec (`network.mtu`
+is `mtu_in`) and the `BIG` message is split into chunks of at most `min(mtu_in, mtu_out) − 50`
+bytes ([stream connection](09-stream-connection.md)).
 
 ## Takion v7 AV header
 

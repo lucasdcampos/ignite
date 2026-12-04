@@ -338,8 +338,9 @@ the console.
   Sharing is not saved: it ends when Ignite closes.
 - The console sends its large video packets only to the relay, over the home network; the
   relay sends them on through ordinary sockets, which the operating system can fragment if
-  the VPN's MTU is smaller. The client still reports the fixed MTU described in
-  [senkusha](protocol/10-senkusha.md).
+  the VPN's MTU is smaller. For the same reason senkusha's MTU tests
+  ([senkusha](protocol/10-senkusha.md#mtu-tests)) pass through the relay at full size: only
+  the client's own hop keeps the "don't fragment" flag.
 - Windows Defender Firewall may ask whether Ignite can accept connections. VPN adapters are
   often classified as public networks, so access must be allowed there too.
 
