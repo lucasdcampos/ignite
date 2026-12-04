@@ -28,6 +28,9 @@ public interface IAudioReceiverSink
 /// <summary>Expands audio packets into frames, using redundant copies to fill losses.</summary>
 public sealed class AudioReceiver
 {
+    // Audio packets carry a handful of units; anything larger is not a valid audio packet.
+    private const int MaxUnits = 64;
+
     private readonly IAudioReceiverSink _sink;
     private readonly StreamState _audio = new();
     private readonly StreamState _haptics = new();
@@ -38,11 +41,16 @@ public sealed class AudioReceiver
     {
         if (packet.Codec != AvPacket.OpusCodec || packet.UnitSize == 0)
             return;
-        if (packet.SourceUnits + packet.FecUnits != packet.UnitsTotal || payload.Length != packet.UnitSize * packet.UnitsTotal)
+        if (packet.UnitsTotal > MaxUnits
+            || packet.SourceUnits + packet.FecUnits != packet.UnitsTotal
+            || payload.Length != packet.UnitSize * packet.UnitsTotal)
+        {
             return;
+        }
 
         var state = packet.IsHaptics ? _haptics : _audio;
-        var frames = new List<(ushort Index, int Unit)>();
+        Span<(ushort Index, int Unit)> frames = stackalloc (ushort, int)[packet.UnitsTotal];
+        var count = 0;
         for (var unit = 0; unit < packet.UnitsTotal; unit++)
         {
             int index;
@@ -57,10 +65,12 @@ public sealed class AudioReceiver
                     continue;
             }
 
-            frames.Add(((ushort)index, unit));
+            frames[count++] = ((ushort)index, unit);
         }
 
-        foreach (var (index, unit) in frames.OrderBy(f => f.Index, Comparer<ushort>.Create(Compare)))
+        frames = frames[..count];
+        frames.Sort((a, b) => Compare(a.Index, b.Index));
+        foreach (var (index, unit) in frames)
         {
             if (state.Started && Compare(index, state.Last) <= 0)
                 continue;

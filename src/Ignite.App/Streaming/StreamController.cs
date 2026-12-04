@@ -56,8 +56,8 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
     private readonly VideoPresenter _presenter;
     private readonly HapticsOutput _haptics;
     private readonly ILogger _logger;
-    private readonly Channel<(byte[] Frame, byte[]? Header)> _frames =
-        Channel.CreateBounded<(byte[], byte[]?)>(new BoundedChannelOptions(8) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
+    private readonly Channel<(ReadOnlyMemory<byte> Frame, ReadOnlyMemory<byte>? Header)> _frames =
+        Channel.CreateBounded<(ReadOnlyMemory<byte>, ReadOnlyMemory<byte>?)>(new BoundedChannelOptions(8) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
     private readonly CancellationTokenSource _stop = new();
     private readonly Lock _stopLock = new();
     private Task? _stopping;
@@ -268,7 +268,7 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
         Interlocked.Add(ref _videoBytes, frame.Length);
         if (recoveredWithFec)
             Interlocked.Increment(ref _fecRecoveries);
-        _frames.Writer.TryWrite((frame.ToArray(), streamHeader?.ToArray()));
+        _frames.Writer.TryWrite((frame, streamHeader));
     }
 
     void IStreamSink.OnAudioFrame(ReadOnlySpan<byte> frame, bool haptics)
@@ -394,11 +394,12 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
         }
     }
 
-    private void Decode(VideoDecoder decoder, (byte[] Frame, byte[]? Header) item)
+    // A stream header comes only with the first frame of a profile, so joining them is rare.
+    private void Decode(VideoDecoder decoder, (ReadOnlyMemory<byte> Frame, ReadOnlyMemory<byte>? Header) item)
     {
         if (item.Header is { } header)
-            decoder.Decode([.. header, .. item.Frame], _presenter);
+            decoder.Decode([.. header.Span, .. item.Frame.Span], _presenter);
         else
-            decoder.Decode(item.Frame, _presenter);
+            decoder.Decode(item.Frame.Span, _presenter);
     }
 }

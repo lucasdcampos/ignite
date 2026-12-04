@@ -103,6 +103,30 @@ public class AvTests
     }
 
     [Fact]
+    public void VideoReceiver_ReusesUnitBuffersWithoutLeakingEarlierFrames()
+    {
+        var kept = new List<ReadOnlyMemory<byte>>();
+        var sink = new KeepingVideoSink(kept);
+        var receiver = new VideoReceiver([new VideoStreamProfile(1280, 720, [1])], sink);
+
+        var frames = new[]
+        {
+            Sequence(300, i => i * 7),
+            Sequence(90, i => 255 - i),
+            Sequence(500, i => i * 3),
+            Sequence(61, i => i ^ 0x5A),
+        };
+        Feed(receiver, 1, frames[0], sourceUnits: 6, fecUnits: 2, drop: []);
+        Feed(receiver, 2, frames[1], sourceUnits: 3, fecUnits: 2, drop: [0, 2]);
+        Feed(receiver, 3, frames[2], sourceUnits: 9, fecUnits: 3, drop: [1, 4, 8]);
+        Feed(receiver, 4, frames[3], sourceUnits: 4, fecUnits: 1, drop: [3]);
+
+        Assert.Equal(frames.Length, kept.Count);
+        for (var i = 0; i < frames.Length; i++)
+            Assert.Equal(frames[i], kept[i].ToArray());
+    }
+
+    [Fact]
     public void VideoReceiver_ReportsMissingAndUnrecoverableFrames()
     {
         var sink = new VideoSink();
@@ -184,6 +208,14 @@ public class AvTests
             Frames.Add((frame.ToArray(), streamHeader?.ToArray(), recoveredWithFec));
 
         public void OnCorruptFrames(ushort first, ushort last) => Corrupt.Add((first, last));
+    }
+
+    /// <summary>Keeps the delivered memory itself, which must stay intact after later frames.</summary>
+    private sealed class KeepingVideoSink(List<ReadOnlyMemory<byte>> kept) : IVideoReceiverSink
+    {
+        public void OnFrame(ReadOnlyMemory<byte> frame, ReadOnlyMemory<byte>? streamHeader, bool recoveredWithFec) => kept.Add(frame);
+
+        public void OnCorruptFrames(ushort first, ushort last) => Assert.Fail($"Frames {first}-{last} were reported lost.");
     }
 
     private sealed class AudioSink : IAudioReceiverSink

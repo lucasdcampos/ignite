@@ -63,7 +63,9 @@ Dependency direction: `App -> Core -> (Protocol, Psn, Media, Relay)`, and `Relay
 ## Threading model
 
 - Takion: one dedicated receive thread per UDP socket with blocking receives. Packets are
-  verified, decrypted and reassembled on that thread.
+  verified, decrypted in place in the receive buffer and reassembled on that thread. The frame
+  assembler reuses its unit buffers from frame to frame, so the only allocation per video
+  frame is the rebuilt access unit, which the decoder queue then owns without another copy.
 - Video: reassembled frames go through a bounded channel (drop oldest) to a decoder thread;
   decoded pictures are handed to the render thread, which always presents the newest one.
 - Audio: decoded on the receive thread and pushed into an SDL audio stream; when more than

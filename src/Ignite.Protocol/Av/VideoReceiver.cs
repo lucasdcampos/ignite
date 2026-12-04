@@ -3,7 +3,10 @@ namespace Ignite.Protocol.Av;
 /// <summary>Callbacks of <see cref="VideoReceiver"/>. Called from the receive thread.</summary>
 public interface IVideoReceiverSink
 {
-    /// <summary>A complete Annex B access unit; <paramref name="streamHeader"/> is set when it must be fed first.</summary>
+    /// <summary>
+    /// A complete Annex B access unit, in memory that is not reused; <paramref name="streamHeader"/>
+    /// is set when it must be fed first.
+    /// </summary>
     void OnFrame(ReadOnlyMemory<byte> frame, ReadOnlyMemory<byte>? streamHeader, bool recoveredWithFec);
 
     /// <summary>Frames <paramref name="first"/>..<paramref name="last"/> were lost or broken.</summary>

@@ -11,6 +11,7 @@ public interface IStreamSink
 {
     void OnStreamInfo(IReadOnlyList<VideoStreamProfile> profiles, AudioFormat audio);
 
+    /// <summary>A complete access unit. Its memory is not reused, so the sink may keep it.</summary>
     void OnVideoFrame(ReadOnlyMemory<byte> frame, ReadOnlyMemory<byte>? streamHeader, bool recoveredWithFec);
 
     /// <summary>An Opus unit, or raw 3 kHz stereo S16LE PCM when haptics is true.</summary>

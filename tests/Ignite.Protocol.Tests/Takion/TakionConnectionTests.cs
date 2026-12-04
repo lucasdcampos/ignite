@@ -221,7 +221,7 @@ public class TakionConnectionTests
 
         public void OnData(TakionDataType type, ReadOnlySpan<byte> data) => Data.Writer.TryWrite((type, data.ToArray()));
 
-        public void OnAvPacket(ReadOnlySpan<byte> datagram, ulong keyPos) => Av.Writer.TryWrite((datagram.ToArray(), keyPos));
+        public void OnAvPacket(Span<byte> datagram, ulong keyPos) => Av.Writer.TryWrite((datagram.ToArray(), keyPos));
 
         public void OnClosed(Exception? exception) => Closed.Enqueue(exception);
     }

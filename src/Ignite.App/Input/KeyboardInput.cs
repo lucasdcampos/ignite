@@ -27,27 +27,28 @@ internal static unsafe class KeyboardInput
     {
         int count;
         var state = SDL.GetKeyboardState(&count);
-        var keys = new ReadOnlySpan<bool>(state, count).ToArray();
-        bool Down(SDLScancode key) => (int)key < keys.Length && keys[(int)key];
+        var keys = new ReadOnlySpan<bool>(state, count);
 
         var buttons = ControllerButtons.None;
         foreach (var (key, button) in Buttons)
         {
-            if (Down(key))
+            if (Down(keys, key))
                 buttons |= button;
         }
 
         return ControllerState.Idle with
         {
             Buttons = buttons,
-            L2 = Down(SDLScancode.Scancode1) ? (byte)255 : (byte)0,
-            R2 = Down(SDLScancode.Scancode3) ? (byte)255 : (byte)0,
-            LeftX = Axis(Down(SDLScancode.A), Down(SDLScancode.D)),
-            LeftY = Axis(Down(SDLScancode.W), Down(SDLScancode.S)),
-            RightX = Axis(Down(SDLScancode.J), Down(SDLScancode.L)),
-            RightY = Axis(Down(SDLScancode.I), Down(SDLScancode.K)),
+            L2 = Down(keys, SDLScancode.Scancode1) ? (byte)255 : (byte)0,
+            R2 = Down(keys, SDLScancode.Scancode3) ? (byte)255 : (byte)0,
+            LeftX = Axis(Down(keys, SDLScancode.A), Down(keys, SDLScancode.D)),
+            LeftY = Axis(Down(keys, SDLScancode.W), Down(keys, SDLScancode.S)),
+            RightX = Axis(Down(keys, SDLScancode.J), Down(keys, SDLScancode.L)),
+            RightY = Axis(Down(keys, SDLScancode.I), Down(keys, SDLScancode.K)),
         };
     }
+
+    private static bool Down(ReadOnlySpan<bool> keys, SDLScancode key) => (int)key < keys.Length && keys[(int)key];
 
     private static short Axis(bool negative, bool positive) =>
         negative == positive ? (short)0 : negative ? short.MinValue : short.MaxValue;

@@ -179,12 +179,12 @@ public sealed class StreamConnection : ITakionHandler, IVideoReceiverSink, IAudi
         }
     }
 
-    void ITakionHandler.OnAvPacket(ReadOnlySpan<byte> datagram, ulong keyPos)
+    void ITakionHandler.OnAvPacket(Span<byte> datagram, ulong keyPos)
     {
         if (_remoteCrypt is null || !AvPacket.TryParse(datagram, out var packet))
             return;
 
-        var payload = datagram[packet.PayloadOffset..].ToArray();
+        var payload = datagram[packet.PayloadOffset..];
         _remoteCrypt.Transform(keyPos + GkCrypt.BlockSize, payload);
 
         if (packet.IsVideo)

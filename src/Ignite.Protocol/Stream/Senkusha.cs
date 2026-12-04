@@ -110,7 +110,7 @@ public sealed class Senkusha : ITakionHandler
             _clientMtuStarted.TrySetResult();
     }
 
-    void ITakionHandler.OnAvPacket(ReadOnlySpan<byte> datagram, ulong keyPos)
+    void ITakionHandler.OnAvPacket(Span<byte> datagram, ulong keyPos)
     {
         if (datagram.Length < V7HeaderSize)
             return;

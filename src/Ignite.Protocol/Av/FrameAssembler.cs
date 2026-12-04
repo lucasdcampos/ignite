@@ -11,7 +11,8 @@ public enum FrameResult
 
 /// <summary>
 /// Collects the units of one video frame and rebuilds it, using FEC when source units are
-/// missing (docs/protocol/11-video.md#frame-structure).
+/// missing (docs/protocol/11-video.md#frame-structure). Unit buffers are reused from frame to
+/// frame; only the rebuilt frame is a new array, which the caller keeps.
 /// </summary>
 public sealed class FrameAssembler
 {
@@ -21,6 +22,7 @@ public sealed class FrameAssembler
     private byte[][] _slots = [];
     private int[] _lengths = [];
     private bool[] _present = [];
+    private int _count;
     private int _sourceUnits;
     private int _fecUnits;
     private int _unitSize;
@@ -53,22 +55,28 @@ public sealed class FrameAssembler
         _unitSize = unitSize;
         _sourceReceived = 0;
         _totalReceived = 0;
-        var count = source + fec;
-        _slots = new byte[count][];
-        _lengths = new int[count];
-        _present = new bool[count];
+        _count = source + fec;
+        if (_slots.Length < _count)
+        {
+            Array.Resize(ref _slots, _count);
+            _lengths = new int[_count];
+            _present = new bool[_count];
+        }
+
+        Array.Clear(_present, 0, _count);
         Active = true;
     }
 
     public void Add(AvPacket packet, ReadOnlySpan<byte> unitData)
     {
         var index = packet.UnitIndex;
-        if (!Active || index >= _present.Length || _present[index] || unitData.IsEmpty || unitData.Length > _unitSize)
+        if (!Active || index >= _count || _present[index] || unitData.IsEmpty || unitData.Length > _unitSize)
             return;
 
-        var slot = new byte[_unitSize];
+        var slot = Slot(index);
         unitData.CopyTo(slot);
-        _slots[index] = slot;
+        // FEC works on whole units, so a shorter unit is zero padded.
+        slot.AsSpan(unitData.Length, _unitSize - unitData.Length).Clear();
         _lengths[index] = unitData.Length;
         _present[index] = true;
         _totalReceived++;
@@ -110,13 +118,22 @@ public sealed class FrameAssembler
         return result;
     }
 
+    /// <summary>The reusable buffer of unit <paramref name="index"/>, at least one unit long.</summary>
+    private byte[] Slot(int index)
+    {
+        var slot = _slots[index];
+        if (slot is null || slot.Length < _unitSize)
+            _slots[index] = slot = new byte[_unitSize];
+        return slot;
+    }
+
     private bool TryRecover()
     {
-        var units = new Memory<byte>[_present.Length];
+        var units = new Memory<byte>[_count];
         for (var i = 0; i < units.Length; i++)
-            units[i] = _slots[i] ??= new byte[_unitSize];
+            units[i] = Slot(i).AsMemory(0, _unitSize);
 
-        if (!CauchyFec.Decode(units, _present, _sourceUnits, _fecUnits))
+        if (!CauchyFec.Decode(units, new ArraySegment<bool>(_present, 0, _count), _sourceUnits, _fecUnits))
             return false;
 
         for (var i = 0; i < _sourceUnits; i++)

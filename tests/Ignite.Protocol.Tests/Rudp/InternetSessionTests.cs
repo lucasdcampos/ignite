@@ -159,7 +159,7 @@ public class InternetSessionTests
         {
         }
 
-        public void OnAvPacket(ReadOnlySpan<byte> datagram, ulong keyPos)
+        public void OnAvPacket(Span<byte> datagram, ulong keyPos)
         {
         }
 
