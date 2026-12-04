@@ -62,6 +62,8 @@ public sealed record AppSettings
     /// <summary>Shows interpolated pictures between the stream's own (docs/architecture.md#smooth-motion).</summary>
     public bool SmoothMotion { get; init; }
 
+    public Sharpness Sharpness { get; init; }
+
     public bool Fullscreen { get; init; }
 
     /// <summary>Upper bound of the loss ratio reported to the console (docs/protocol/14-congestion.md).</summary>

@@ -143,6 +143,9 @@ internal sealed class StreamPanel
         var smoothMotion = settings.SmoothMotion;
         if (Widgets.Toggle("Smooth motion (experimental)", "Doubles a 30 fps stream with in-between pictures. Adds about 20 ms of delay.", ref smoothMotion))
             _settings.Save(settings with { SmoothMotion = smoothMotion });
+        var sharpness = settings.Sharpness;
+        if (SharpnessEditor.Draw(ref sharpness, "Makes the picture crisper."))
+            _settings.Save(settings with { Sharpness = sharpness });
     }
 
     private static string? DescribeSmoothMotion(StreamStatistics statistics) => statistics.SmoothMotion switch

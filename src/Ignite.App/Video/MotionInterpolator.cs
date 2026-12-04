@@ -1,7 +1,5 @@
 using System.Runtime.InteropServices;
 using Ignite.Media;
-using Vortice.D3DCompiler;
-using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
 using Vortice.Mathematics;
@@ -36,22 +34,21 @@ internal sealed unsafe class MotionInterpolator : IDisposable
     private readonly Picture[] _pictures = new Picture[2];
     private readonly Surface[] _fields = new Surface[Levels];
     private readonly Surface[] _filtered = new Surface[Levels];
-    private ID3D11Texture2D? _upload;
-    private OutputTexture? _output;
+    private PlanarTexture? _output;
     private int _latest;
     private int _count;
 
-    private MotionInterpolator(ID3D11Device device, ReadOnlySpan<ReadOnlyMemory<byte>> shaders)
+    private MotionInterpolator(ID3D11Device device, ID3D11ComputeShader[] shaders)
     {
         _device = device;
         // Vortice hands out one shared wrapper of the immediate context per device, so it is
         // left to the device's owner to dispose.
         _context = device.ImmediateContext;
-        _downsample = device.CreateComputeShader(shaders[0].Span);
-        _search = device.CreateComputeShader(shaders[1].Span);
-        _refine = device.CreateComputeShader(shaders[2].Span);
-        _median = device.CreateComputeShader(shaders[3].Span);
-        _compose = device.CreateComputeShader(shaders[4].Span);
+        _downsample = shaders[0];
+        _search = shaders[1];
+        _refine = shaders[2];
+        _median = shaders[3];
+        _compose = shaders[4];
         _sampler = device.CreateSamplerState(new SamplerDescription(Filter.MinMagMipLinear, TextureAddressMode.Clamp));
         _constants = device.CreateBuffer(new BufferDescription((uint)sizeof(Constants), BindFlags.ConstantBuffer));
     }
@@ -61,14 +58,10 @@ internal sealed unsafe class MotionInterpolator : IDisposable
     {
         try
         {
-            var source = ShaderSource();
-            string[] entryPoints = ["Downsample", "Search", "Refine", "Median", "Compose"];
-            var shaders = entryPoints
-                .Select(entry => Compiler.Compile(source, entry, "MotionInterpolation.hlsl", "cs_5_0", ShaderFlags.OptimizationLevel3, EffectFlags.None))
-                .ToArray();
-            return new MotionInterpolator(device, shaders);
+            return new MotionInterpolator(device, ShaderLibrary.CreateComputeShaders(
+                device, "MotionInterpolation.hlsl", "Downsample", "Search", "Refine", "Median", "Compose"));
         }
-        catch (Exception e) when (e is SharpGen.Runtime.SharpGenException or DllNotFoundException or InvalidOperationException)
+        catch (Exception e) when (ShaderLibrary.IsUnavailable(e))
         {
             return null;
         }
@@ -85,46 +78,20 @@ internal sealed unsafe class MotionInterpolator : IDisposable
     public bool HasPair => _count >= 2;
 
     /// <summary>The newest picture.</summary>
-    public ID3D11Texture2D Latest => _pictures[_latest].Texture;
+    public ID3D11Texture2D Latest => _pictures[_latest].Planes.Texture;
 
     /// <summary>The picture written by the last <see cref="Interpolate"/>.</summary>
     public ID3D11Texture2D Output => _output?.Texture ?? throw new InvalidOperationException("No picture yet.");
 
-    /// <summary>Takes a decoded picture that is on the GPU (a slice of the decoder's texture array).</summary>
+    /// <summary>
+    /// Takes a picture that is on the GPU: a slice of the decoder's texture array, an upload
+    /// (<see cref="PictureUploader"/>) or a sharpened picture.
+    /// </summary>
+    /// <param name="format">NV12 or P010.</param>
     public void Push(ID3D11Resource source, int subresource, int width, int height, VideoPixelFormat format)
     {
         var picture = Advance(width, height, format);
-        _context.CopySubresourceRegion(picture.Texture, 0, 0, 0, 0, source, (uint)subresource, new Box(0, 0, 0, width, height, 1));
-        BuildPyramid(picture);
-    }
-
-    /// <summary>
-    /// Takes a picture in system memory. Planar 4:2:0 is interleaved into NV12 on the way.
-    /// </summary>
-    /// <param name="planes">Y and UV for NV12 and P010; Y, U and V for <see cref="VideoPixelFormat.Yuv420P"/>.</param>
-    public void Upload(ReadOnlySpan<byte> data, IReadOnlyList<(int Offset, int Stride)> planes, int width, int height, VideoPixelFormat format)
-    {
-        var picture = Advance(width, height, format);
-        var mapped = _context.Map(_upload!, 0, MapMode.WriteDiscard);
-        try
-        {
-            var bytesPerSample = Format == VideoPixelFormat.P010 ? 2 : 1;
-            var rowBytes = width * bytesPerSample;
-            var pitch = (int)mapped.RowPitch;
-            var destination = new Span<byte>((void*)mapped.DataPointer, pitch * (height + (height / 2)));
-            CopyRows(data, planes[0], destination, pitch, rowBytes, height);
-            var chroma = destination[(pitch * height)..];
-            if (format == VideoPixelFormat.Yuv420P)
-                InterleaveChroma(data, planes[1], planes[2], chroma, pitch, width / 2, height / 2);
-            else
-                CopyRows(data, planes[1], chroma, pitch, rowBytes, height / 2);
-        }
-        finally
-        {
-            _context.Unmap(_upload!, 0);
-        }
-
-        _context.CopyResource(picture.Texture, _upload!);
+        _context.CopySubresourceRegion(picture.Planes.Texture, 0, 0, 0, 0, source, (uint)subresource, new Box(0, 0, 0, width, height, 1));
         BuildPyramid(picture);
     }
 
@@ -150,7 +117,7 @@ internal sealed unsafe class MotionInterpolator : IDisposable
         }
 
         Run(_compose, new Constants((Width / 2, Height / 2), (Width, Height), _filtered[0].Size, 2, 0),
-            [previous.LumaView, next.LumaView, _filtered[0].View, previous.ChromaView, next.ChromaView],
+            [previous.Planes.LumaView, next.Planes.LumaView, _filtered[0].View, previous.Planes.ChromaView, next.Planes.ChromaView],
             lumaOutput: _output.LumaAccess, chromaOutput: _output.ChromaAccess);
     }
 
@@ -169,14 +136,6 @@ internal sealed unsafe class MotionInterpolator : IDisposable
         _downsample.Dispose();
     }
 
-    private static string ShaderSource()
-    {
-        using var stream = typeof(MotionInterpolator).Assembly.GetManifestResourceStream("Ignite.App.Video.Shaders.MotionInterpolation.hlsl")
-            ?? throw new InvalidOperationException("The interpolation shader is missing.");
-        using var reader = new StreamReader(stream);
-        return reader.ReadToEnd();
-    }
-
     private void RemoveOutliers(int level) =>
         Run(_median, new Constants(_filtered[level].Size, default, default, 1 << (level + 1), 0),
             [null, null, _fields[level].View], fieldOutput: _filtered[level].Access);
@@ -184,9 +143,8 @@ internal sealed unsafe class MotionInterpolator : IDisposable
     /// <summary>Moves to the other picture slot, recreating every texture when the shape changed.</summary>
     private Picture Advance(int width, int height, VideoPixelFormat format)
     {
-        var storedFormat = format == VideoPixelFormat.P010 ? VideoPixelFormat.P010 : VideoPixelFormat.Nv12;
-        if (_output is null || width != Width || height != Height || storedFormat != Format)
-            Allocate(width, height, storedFormat);
+        if (_output is null || !_output.Fits(width, height, format))
+            Allocate(width, height, PlanarTexture.StoredFormat(format));
         _latest = 1 - _latest;
         _count++;
         return _pictures[_latest];
@@ -198,16 +156,9 @@ internal sealed unsafe class MotionInterpolator : IDisposable
         Width = width;
         Height = height;
         Format = format;
-        var p010 = format == VideoPixelFormat.P010;
-        var textureFormat = p010 ? Vortice.DXGI.Format.P010 : Vortice.DXGI.Format.NV12;
-        var lumaFormat = p010 ? Vortice.DXGI.Format.R16_UNorm : Vortice.DXGI.Format.R8_UNorm;
-        var chromaFormat = p010 ? Vortice.DXGI.Format.R16G16_UNorm : Vortice.DXGI.Format.R8G8_UNorm;
-
         for (var i = 0; i < _pictures.Length; i++)
-            _pictures[i] = new Picture(_device, textureFormat, lumaFormat, chromaFormat, width, height);
-        _output = new OutputTexture(_device, textureFormat, lumaFormat, chromaFormat, width, height);
-        _upload = _device.CreateTexture2D(new Texture2DDescription(
-            textureFormat, (uint)width, (uint)height, 1, 1, BindFlags.ShaderResource, ResourceUsage.Dynamic, CpuAccessFlags.Write));
+            _pictures[i] = new Picture(_device, format, width, height);
+        _output = new PlanarTexture(_device, format, width, height, writable: true);
 
         var (levelWidth, levelHeight) = (width, height);
         for (var level = 0; level < Levels; level++)
@@ -230,14 +181,12 @@ internal sealed unsafe class MotionInterpolator : IDisposable
         Array.Clear(_filtered);
         _output?.Dispose();
         _output = null;
-        _upload?.Dispose();
-        _upload = null;
         _count = 0;
     }
 
     private void BuildPyramid(Picture picture)
     {
-        var source = picture.LumaView;
+        var source = picture.Planes.LumaView;
         var sourceSize = (Width, Height);
         foreach (var level in picture.Pyramid)
         {
@@ -270,27 +219,6 @@ internal sealed unsafe class MotionInterpolator : IDisposable
         _context.CSSetShaderResources(0, new ID3D11ShaderResourceView[inputs.Length]);
         _context.CSSetUnorderedAccessViews(0, new ID3D11UnorderedAccessView[outputs.Length]);
         _context.CSSetShader(null);
-    }
-
-    private static void CopyRows(ReadOnlySpan<byte> data, (int Offset, int Stride) plane, Span<byte> destination, int pitch, int rowBytes, int rows)
-    {
-        for (var y = 0; y < rows; y++)
-            data.Slice(plane.Offset + (y * plane.Stride), rowBytes).CopyTo(destination.Slice(y * pitch, rowBytes));
-    }
-
-    private static void InterleaveChroma(ReadOnlySpan<byte> data, (int Offset, int Stride) u, (int Offset, int Stride) v, Span<byte> destination, int pitch, int width, int rows)
-    {
-        for (var y = 0; y < rows; y++)
-        {
-            var uRow = data.Slice(u.Offset + (y * u.Stride), width);
-            var vRow = data.Slice(v.Offset + (y * v.Stride), width);
-            var row = destination.Slice(y * pitch, width * 2);
-            for (var x = 0; x < width; x++)
-            {
-                row[2 * x] = uRow[x];
-                row[(2 * x) + 1] = vRow[x];
-            }
-        }
     }
 
     private static int Half(int size) => (size + 1) / 2;
@@ -340,15 +268,12 @@ internal sealed unsafe class MotionInterpolator : IDisposable
         }
     }
 
-    /// <summary>A stored picture with views of its planes and its luma pyramid.</summary>
+    /// <summary>A stored picture with its luma pyramid.</summary>
     private sealed class Picture : IDisposable
     {
-        public Picture(ID3D11Device device, Format format, Format lumaFormat, Format chromaFormat, int width, int height)
+        public Picture(ID3D11Device device, VideoPixelFormat format, int width, int height)
         {
-            Texture = device.CreateTexture2D(new Texture2DDescription(format, (uint)width, (uint)height, 1, 1, BindFlags.ShaderResource));
-            // On a planar texture the view format selects the plane.
-            LumaView = device.CreateShaderResourceView(Texture, new ShaderResourceViewDescription(Texture, ShaderResourceViewDimension.Texture2D, lumaFormat));
-            ChromaView = device.CreateShaderResourceView(Texture, new ShaderResourceViewDescription(Texture, ShaderResourceViewDimension.Texture2D, chromaFormat));
+            Planes = new PlanarTexture(device, format, width, height);
             var levels = new Surface[Levels];
             for (var level = 0; level < Levels; level++)
             {
@@ -359,11 +284,7 @@ internal sealed unsafe class MotionInterpolator : IDisposable
             Pyramid = levels;
         }
 
-        public ID3D11Texture2D Texture { get; }
-
-        public ID3D11ShaderResourceView LumaView { get; }
-
-        public ID3D11ShaderResourceView ChromaView { get; }
+        public PlanarTexture Planes { get; }
 
         /// <summary>Half, quarter, eighth and sixteenth resolution luma.</summary>
         public Surface[] Pyramid { get; }
@@ -372,33 +293,7 @@ internal sealed unsafe class MotionInterpolator : IDisposable
         {
             foreach (var level in Pyramid)
                 level.Dispose();
-            ChromaView.Dispose();
-            LumaView.Dispose();
-            Texture.Dispose();
-        }
-    }
-
-    private sealed class OutputTexture : IDisposable
-    {
-        public OutputTexture(ID3D11Device device, Format format, Format lumaFormat, Format chromaFormat, int width, int height)
-        {
-            Texture = device.CreateTexture2D(new Texture2DDescription(
-                format, (uint)width, (uint)height, 1, 1, BindFlags.ShaderResource | BindFlags.UnorderedAccess));
-            LumaAccess = device.CreateUnorderedAccessView(Texture, new UnorderedAccessViewDescription(UnorderedAccessViewDimension.Texture2D, lumaFormat));
-            ChromaAccess = device.CreateUnorderedAccessView(Texture, new UnorderedAccessViewDescription(UnorderedAccessViewDimension.Texture2D, chromaFormat));
-        }
-
-        public ID3D11Texture2D Texture { get; }
-
-        public ID3D11UnorderedAccessView LumaAccess { get; }
-
-        public ID3D11UnorderedAccessView ChromaAccess { get; }
-
-        public void Dispose()
-        {
-            ChromaAccess.Dispose();
-            LumaAccess.Dispose();
-            Texture.Dispose();
+            Planes.Dispose();
         }
     }
 }

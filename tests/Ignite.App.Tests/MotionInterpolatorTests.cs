@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using Ignite.App.Video;
 using Ignite.Media;
-using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Xunit.Abstractions;
 
@@ -26,7 +25,7 @@ public sealed class MotionInterpolatorTests(ITestOutputHelper output)
     [InlineData(24, -10, VideoPixelFormat.P010)]
     public void MovingPictureIsShownHalfwayAndTheOverlayStays(int dx, int dy, VideoPixelFormat format)
     {
-        if (!TryCreateDevice(out var device))
+        if (!GpuPictures.TryCreateDevice(out var device))
         {
             output.WriteLine("No Direct3D 11 device; interpolation not exercised.");
             return;
@@ -39,14 +38,15 @@ public sealed class MotionInterpolatorTests(ITestOutputHelper output)
             Assert.NotNull(interpolator);
             output.WriteLine($"Shaders compiled in {clock.ElapsedMilliseconds} ms");
 
+            using var uploader = new PictureUploader(device);
             var texture = new Texture(seed: 7);
-            Upload(interpolator, texture, 0, 0, format);
+            Upload(interpolator, uploader, texture, 0, 0, format);
             Assert.False(interpolator.HasPair);
-            Upload(interpolator, texture, dx, dy, format);
+            Upload(interpolator, uploader, texture, dx, dy, format);
             Assert.True(interpolator.HasPair);
             interpolator.Interpolate();
 
-            var luma = ReadLuma(device, interpolator, interpolator.Output);
+            var luma = GpuPictures.Read(device, interpolator.Output, Width, Height).Luma;
             var margin = (Math.Max(Math.Abs(dx), Math.Abs(dy)) / 2) + 24;
             double motionError = 0, blendError = 0, hudError = 0;
             int motionCount = 0, hudCount = 0;
@@ -87,17 +87,18 @@ public sealed class MotionInterpolatorTests(ITestOutputHelper output)
     [Fact]
     public void SizeChangeStartsOver()
     {
-        if (!TryCreateDevice(out var device))
+        if (!GpuPictures.TryCreateDevice(out var device))
             return;
         using (device)
         {
             using var interpolator = MotionInterpolator.TryCreate(device)!;
+            using var uploader = new PictureUploader(device);
             var texture = new Texture(seed: 3);
-            Upload(interpolator, texture, 0, 0, VideoPixelFormat.Nv12);
-            Upload(interpolator, texture, 4, 0, VideoPixelFormat.Nv12);
+            Upload(interpolator, uploader, texture, 0, 0, VideoPixelFormat.Nv12);
+            Upload(interpolator, uploader, texture, 4, 0, VideoPixelFormat.Nv12);
             Assert.True(interpolator.HasPair);
 
-            Upload(interpolator, texture, 0, 0, VideoPixelFormat.P010);
+            Upload(interpolator, uploader, texture, 0, 0, VideoPixelFormat.P010);
             Assert.False(interpolator.HasPair);
             Assert.Equal(VideoPixelFormat.P010, interpolator.Format);
         }
@@ -106,14 +107,15 @@ public sealed class MotionInterpolatorTests(ITestOutputHelper output)
     [Fact]
     public unsafe void DecoderPictureIsTakenFromItsTextureArraySlice()
     {
-        if (!TryCreateDevice(out var device))
+        if (!GpuPictures.TryCreateDevice(out var device))
             return;
         using (device)
         {
             using var interpolator = MotionInterpolator.TryCreate(device)!;
+            using var uploader = new PictureUploader(device);
             var texture = new Texture(seed: 5);
-            Upload(interpolator, texture, 3, 2, VideoPixelFormat.Nv12);
-            var uploaded = ReadLuma(device, interpolator, interpolator.Latest);
+            Upload(interpolator, uploader, texture, 3, 2, VideoPixelFormat.Nv12);
+            var uploaded = GpuPictures.Read(device, interpolator.Latest, Width, Height).Luma;
 
             // Like a hardware decoder's surfaces: an array whose height is padded past the picture.
             using var array = device.CreateTexture2D(new Texture2DDescription(
@@ -135,25 +137,8 @@ public sealed class MotionInterpolatorTests(ITestOutputHelper output)
 
             interpolator.Push(array, 1, Width, Height, VideoPixelFormat.Nv12);
             Assert.True(interpolator.HasPair);
-            Assert.Equal(uploaded, ReadLuma(device, interpolator, interpolator.Latest));
+            Assert.Equal(uploaded, GpuPictures.Read(device, interpolator.Latest, Width, Height).Luma);
         }
-    }
-
-    private static bool TryCreateDevice(out ID3D11Device device)
-    {
-        device = null!;
-        if (!OperatingSystem.IsWindows())
-            return false;
-        foreach (var driver in new[] { DriverType.Hardware, DriverType.Warp })
-        {
-            if (D3D11.D3D11CreateDevice(null, driver, DeviceCreationFlags.None, [FeatureLevel.Level_11_1, FeatureLevel.Level_11_0], out var created).Success)
-            {
-                device = created!;
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static bool InHud(int x, int y, int margin) =>
@@ -163,7 +148,7 @@ public sealed class MotionInterpolatorTests(ITestOutputHelper output)
     private static double HudLuma(int x, int y) => (x / 3 + y / 6) % 2 == 0 ? 220 : 30;
 
     /// <summary>Uploads the texture moved by (dx, dy), with the overlay drawn on top where it always is.</summary>
-    private static void Upload(MotionInterpolator interpolator, Texture texture, int dx, int dy, VideoPixelFormat format)
+    private static void Upload(MotionInterpolator interpolator, PictureUploader uploader, Texture texture, int dx, int dy, VideoPixelFormat format)
     {
         var chromaWidth = Width / 2;
         var chromaHeight = Height / 2;
@@ -184,89 +169,9 @@ public sealed class MotionInterpolatorTests(ITestOutputHelper output)
             }
         }
 
-        byte[] data;
-        List<(int Offset, int Stride)> planes;
-        switch (format)
-        {
-            case VideoPixelFormat.P010:
-                data = new byte[(Width * Height * 2) + (chromaWidth * chromaHeight * 4)];
-                for (var i = 0; i < luma.Length; i++)
-                    Write16(data, i * 2, luma[i]);
-                for (var i = 0; i < u.Length; i++)
-                {
-                    Write16(data, (Width * Height * 2) + (i * 4), u[i]);
-                    Write16(data, (Width * Height * 2) + (i * 4) + 2, v[i]);
-                }
-
-                planes = [(0, Width * 2), (Width * Height * 2, Width * 2)];
-                break;
-            case VideoPixelFormat.Yuv420P:
-                data = new byte[(Width * Height) + (2 * chromaWidth * chromaHeight)];
-                for (var i = 0; i < luma.Length; i++)
-                    data[i] = (byte)Math.Round(luma[i]);
-                for (var i = 0; i < u.Length; i++)
-                {
-                    data[(Width * Height) + i] = (byte)Math.Round(u[i]);
-                    data[(Width * Height) + u.Length + i] = (byte)Math.Round(v[i]);
-                }
-
-                planes = [(0, Width), (Width * Height, chromaWidth), ((Width * Height) + u.Length, chromaWidth)];
-                break;
-            default:
-                data = new byte[(Width * Height) + (chromaWidth * chromaHeight * 2)];
-                for (var i = 0; i < luma.Length; i++)
-                    data[i] = (byte)Math.Round(luma[i]);
-                for (var i = 0; i < u.Length; i++)
-                {
-                    data[(Width * Height) + (i * 2)] = (byte)Math.Round(u[i]);
-                    data[(Width * Height) + (i * 2) + 1] = (byte)Math.Round(v[i]);
-                }
-
-                planes = [(0, Width), (Width * Height, Width)];
-                break;
-        }
-
-        interpolator.Upload(data, planes, Width, Height, format);
-    }
-
-    // 10 bits in the high bits of a little-endian 16-bit word.
-    private static void Write16(byte[] data, int offset, double level8)
-    {
-        var word = (ushort)((int)Math.Round(level8 * 4) << 6);
-        data[offset] = (byte)word;
-        data[offset + 1] = (byte)(word >> 8);
-    }
-
-    /// <summary>Reads a picture's luma back as 8-bit levels.</summary>
-    private static unsafe double[] ReadLuma(ID3D11Device device, MotionInterpolator interpolator, ID3D11Texture2D picture)
-    {
-        var description = picture.Description;
-        using var staging = device.CreateTexture2D(description with
-        {
-            BindFlags = BindFlags.None,
-            Usage = ResourceUsage.Staging,
-            CPUAccessFlags = CpuAccessFlags.Read,
-        });
-        var context = device.ImmediateContext;
-        context.CopyResource(staging, picture);
-        var mapped = context.Map(staging, 0, MapMode.Read);
-        try
-        {
-            var p010 = interpolator.Format == VideoPixelFormat.P010;
-            var result = new double[Width * Height];
-            for (var y = 0; y < Height; y++)
-            {
-                var row = (byte*)mapped.DataPointer + (y * mapped.RowPitch);
-                for (var x = 0; x < Width; x++)
-                    result[(y * Width) + x] = p010 ? ((ushort*)row)[x] / 256.0 : row[x];
-            }
-
-            return result;
-        }
-        finally
-        {
-            context.Unmap(staging, 0);
-        }
+        var (data, planes) = GpuPictures.Build(luma, u, v, Width, Height, format);
+        var picture = uploader.Upload(data, planes, Width, Height, format);
+        interpolator.Push(picture, 0, Width, Height, uploader.Format);
     }
 
     /// <summary>
