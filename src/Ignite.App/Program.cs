@@ -47,7 +47,7 @@ internal static class Program
         using var presenter = new VideoPresenter(host.Renderer, host.D3D11Device);
         using var gamepad = new GamepadInput();
         using var haptics = new HapticsOutput();
-        using var shell = new Shell(services);
+        var shell = new Shell(services);
         var overlay = new StreamOverlay(services.Settings);
         var psButton = new ButtonPulse(ControllerButtons.PS, PsButtonSeconds);
         StreamController? stream = null;

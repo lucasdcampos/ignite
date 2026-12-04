@@ -1,7 +1,3 @@
-using System.Net.Sockets;
-using Ignite.Protocol;
-using Ignite.Psn;
-
 namespace Ignite.App.Ui;
 
 /// <summary>Runs one network operation at a time for a panel and keeps its outcome for display.</summary>
@@ -31,7 +27,7 @@ internal sealed class BackgroundJob
         {
             await action();
         }
-        catch (Exception e) when (e is RemotePlayException or PsnException or IOException or HttpRequestException or SocketException or OperationCanceledException or FormatException or ArgumentException)
+        catch (Exception e) when (e is OperationCanceledException || ExpectedFailure.Matches(e))
         {
             _error = e.Message;
         }

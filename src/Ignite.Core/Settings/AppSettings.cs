@@ -73,8 +73,4 @@ public sealed record AppSettings
     public double MaxReportedPacketLoss { get; init; } = 0.05;
 
     public string? FfmpegPath { get; init; }
-
-    public string? PsnClientId { get; init; }
-
-    public string? PsnClientSecret { get; init; }
 }

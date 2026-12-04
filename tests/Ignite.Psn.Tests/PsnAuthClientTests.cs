@@ -91,20 +91,19 @@ public class PsnAuthClientTests
 public class PsnOAuthOptionsTests
 {
     [Fact]
-    public void Resolve_PrefersEnvironmentOverSettings()
+    public void Resolve_PrefersEnvironmentOverTheRemotePlayApp()
     {
         var previous = (Environment.GetEnvironmentVariable(PsnOAuthOptions.ClientIdVariable), Environment.GetEnvironmentVariable(PsnOAuthOptions.ClientSecretVariable));
         try
         {
             Environment.SetEnvironmentVariable(PsnOAuthOptions.ClientIdVariable, null);
             Environment.SetEnvironmentVariable(PsnOAuthOptions.ClientSecretVariable, null);
-            Assert.Equal(new PsnOAuthOptions("settings-id", "settings-secret"), PsnOAuthOptions.Resolve("settings-id", "settings-secret"));
-            Assert.Equal(PsnOAuthOptions.RemotePlayApp, PsnOAuthOptions.Resolve(null, null));
+            Assert.Equal(PsnOAuthOptions.RemotePlayApp, PsnOAuthOptions.Resolve());
             Assert.True(PsnOAuthOptions.RemotePlayApp.IsConfigured);
 
             Environment.SetEnvironmentVariable(PsnOAuthOptions.ClientIdVariable, "env-id");
             Environment.SetEnvironmentVariable(PsnOAuthOptions.ClientSecretVariable, "env-secret");
-            Assert.Equal(new PsnOAuthOptions("env-id", "env-secret"), PsnOAuthOptions.Resolve("settings-id", "settings-secret"));
+            Assert.Equal(new PsnOAuthOptions("env-id", "env-secret"), PsnOAuthOptions.Resolve());
         }
         finally
         {

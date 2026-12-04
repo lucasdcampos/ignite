@@ -15,7 +15,8 @@ namespace Ignite.App;
 /// <summary>Application-wide services built at start-up.</summary>
 internal sealed class AppServices : IAsyncDisposable
 {
-    private readonly HttpClient _http = new();
+    // A PSN request that hangs should fail in seconds, not after HttpClient's default 100 s.
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(20) };
 
     public AppServices(AppPaths paths, IUpdateFeed updates)
     {
@@ -63,7 +64,10 @@ internal sealed class AppServices : IAsyncDisposable
 
     public List<string> StartupProblems { get; } = [];
 
-    public PsnOAuthOptions PsnOptions => PsnOAuthOptions.Resolve(Settings.Current.PsnClientId, Settings.Current.PsnClientSecret);
+    public PsnOAuthOptions PsnOptions { get; } = PsnOAuthOptions.Resolve();
+
+    /// <summary>A sign-in client; each one has its own client duid for the authorize URL.</summary>
+    public PsnAuthClient CreatePsnAuth() => new(_http, PsnOptions);
 
     /// <summary>
     /// True until the first-run setup is finished. Installations that already have an account

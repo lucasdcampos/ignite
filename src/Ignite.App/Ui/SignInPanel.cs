@@ -10,12 +10,11 @@ namespace Ignite.App.Ui;
 /// redirect page the app cannot intercept, so the user copies its address and the panel
 /// picks it up from the clipboard.
 /// </summary>
-internal sealed class SignInPanel : IDisposable
+internal sealed class SignInPanel
 {
     private const int ClipboardPollMilliseconds = 500;
 
     private readonly AppServices _services;
-    private readonly HttpClient _http = new();
     private readonly BackgroundJob _job = new();
     private bool _awaitingRedirect;
     private bool _showOtherOptions;
@@ -26,8 +25,6 @@ internal sealed class SignInPanel : IDisposable
     private string? _hint;
 
     public SignInPanel(AppServices services) => _services = services;
-
-    public void Dispose() => _http.Dispose();
 
     public void Draw()
     {
@@ -122,7 +119,7 @@ internal sealed class SignInPanel : IDisposable
         _hint = null;
         try
         {
-            SdlHost.OpenUrl(new PsnAuthClient(_http, _services.PsnOptions).LoginUri.ToString());
+            SdlHost.OpenUrl(_services.CreatePsnAuth().LoginUri.ToString());
         }
         catch (PsnException e)
         {
@@ -164,7 +161,7 @@ internal sealed class SignInPanel : IDisposable
         _hint = null;
         _job.Run(async () =>
         {
-            var client = new PsnAuthClient(_http, _services.PsnOptions);
+            var client = _services.CreatePsnAuth();
             var tokens = await client.ExchangeCodeAsync(code);
             var userId = await client.GetUserIdAsync(tokens.AccessToken);
             _services.Account.Save(PsnAccountId.FromUserId(userId), refreshToken: tokens.RefreshToken);

@@ -13,8 +13,7 @@ public sealed record ConsoleEntry(
     IPAddress? Address,
     ConsoleState State,
     bool Registered,
-    string? RunningApp,
-    DateTimeOffset LastSeen);
+    string? RunningApp);
 
 /// <summary>
 /// Periodically searches the local network for consoles and merges the results with the
@@ -59,7 +58,7 @@ public sealed class ConsoleBrowser : IAsyncDisposable
         foreach (var stored in _registry.Consoles)
         {
             _ = IPAddress.TryParse(stored.LastAddress, out var address);
-            entries[stored.HostId] = new ConsoleEntry(stored.HostId, stored.Nickname, address, ConsoleState.Unknown, true, null, DateTimeOffset.MinValue);
+            entries[stored.HostId] = new ConsoleEntry(stored.HostId, stored.Nickname, address, ConsoleState.Unknown, true, null);
         }
 
         foreach (var (hostId, console) in _seen)
@@ -74,8 +73,7 @@ public sealed class ConsoleBrowser : IAsyncDisposable
                 console.Address,
                 console.State,
                 registered,
-                console.RunningAppName,
-                seenAt);
+                console.RunningAppName);
         }
 
         return [.. entries.Values.OrderBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase)];

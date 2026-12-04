@@ -138,7 +138,7 @@ public sealed class LauncherLogicTests : IDisposable
     {
         var search = new ManualSearch(_time);
         var relay = IPAddress.Parse("26.50.127.143");
-        var found = new ConsoleEntry("PS5", "PS5-838", relay, ConsoleState.Ready, false, null, _time.GetUtcNow());
+        var found = new ConsoleEntry("PS5", "PS5-838", relay, ConsoleState.Ready, false, null);
 
         Assert.Equal(ManualSearchState.Idle, search.Update([]).State);
         search.Begin(relay);
@@ -178,8 +178,8 @@ public sealed class LauncherLogicTests : IDisposable
         Assert.EndsWith("No one is connected yet.", message);
     }
 
-    private ConsoleEntry Entry(ConsoleState state) =>
-        new("PS5", "Living Room", IPAddress.Loopback, state, true, null, _time.GetUtcNow());
+    private static ConsoleEntry Entry(ConsoleState state) =>
+        new("PS5", "Living Room", IPAddress.Loopback, state, true, null);
 
     private sealed class ManualTime : TimeProvider
     {

@@ -34,8 +34,6 @@ public sealed class VideoReceiver
         _sink = sink;
     }
 
-    public VideoStreamProfile? CurrentProfile => _currentProfile >= 0 ? _profiles[_currentProfile] : null;
-
     public int FramesLost { get; private set; }
 
     public void OnPacket(AvPacket packet, ReadOnlySpan<byte> unitData)

@@ -57,8 +57,6 @@ public sealed class StreamConnection : ITakionHandler, IVideoReceiverSink, IAudi
     /// <summary>Completes with the reason when the console or the network ends the stream.</summary>
     public Task<string> Disconnected => _disconnected.Task;
 
-    public VideoStreamProfile? CurrentVideoProfile => _video?.CurrentProfile;
-
     public static Task<StreamConnection> ConnectAsync(
         IPEndPoint console,
         StreamOptions options,

@@ -55,7 +55,8 @@ tests/
   Ignite.Core.Tests, Ignite.App.Tests
 ```
 
-Dependency direction: `App -> Core -> (Protocol, Psn, Media, Relay)`, and `Relay -> Protocol`.
+Dependency direction: `App -> (Core, Media)`, `Core -> (Protocol, Psn, Relay)`, and
+`Relay -> Protocol`.
 `Protocol`, `Psn` and `Media` do not reference each other. Interfaces that cross boundaries
 (`IStreamSink`, `IVideoReceiverSink`, `IFeedbackTransport`, `ITakionHandler`, `IConsoleRelay`,
 `IPunchSignaling`, `IPsnPushChannel`) are defined by the lower layer.

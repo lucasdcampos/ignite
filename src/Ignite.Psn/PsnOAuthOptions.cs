@@ -2,7 +2,7 @@ namespace Ignite.Psn;
 
 /// <summary>
 /// OAuth client used for PSN sign-in (docs/protocol/02-psn-account.md). Defaults to the
-/// official Remote Play app's public client; environment variables or settings override it.
+/// official Remote Play app's public client; environment variables override it.
 /// </summary>
 public sealed record PsnOAuthOptions(string ClientId, string ClientSecret)
 {
@@ -20,15 +20,12 @@ public sealed record PsnOAuthOptions(string ClientId, string ClientSecret)
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(ClientId) && !string.IsNullOrWhiteSpace(ClientSecret);
 
-    /// <summary>Environment variables first, then the given (settings) values, then the Remote Play app client.</summary>
-    public static PsnOAuthOptions Resolve(string? clientId = null, string? clientSecret = null)
+    /// <summary>The client named by the environment variables, or the Remote Play app's.</summary>
+    public static PsnOAuthOptions Resolve()
     {
         var fromEnvironment = new PsnOAuthOptions(
             Environment.GetEnvironmentVariable(ClientIdVariable) ?? "",
             Environment.GetEnvironmentVariable(ClientSecretVariable) ?? "");
-        if (fromEnvironment.IsConfigured)
-            return fromEnvironment;
-        var configured = new PsnOAuthOptions(clientId ?? "", clientSecret ?? "");
-        return configured.IsConfigured ? configured : RemotePlayApp;
+        return fromEnvironment.IsConfigured ? fromEnvironment : RemotePlayApp;
     }
 }

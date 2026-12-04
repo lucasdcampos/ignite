@@ -24,6 +24,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../Ignite.Core/Ignite.Core.csproj" />
+    <ProjectReference Include="../Ignite.Media/Ignite.Media.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -324,7 +324,7 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
         {
             _logger.Cancelled();
         }
-        catch (Exception e) when (e is RemotePlayException or PsnException or HttpRequestException or IOException or System.Net.Sockets.SocketException or InvalidOperationException or System.Security.Cryptography.CryptographicException)
+        catch (Exception e) when (ExpectedFailure.Matches(e))
         {
             _logger.ConnectionFailed(e);
             Message = StreamEndMessages.ForFailure(e);

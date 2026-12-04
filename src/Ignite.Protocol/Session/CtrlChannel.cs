@@ -180,13 +180,6 @@ public sealed class CtrlChannel : IAsyncDisposable
     public Task GoToRestAsync(CancellationToken cancellationToken = default) =>
         SendAsync(CtrlMessageType.GoToRest, ReadOnlyMemory<byte>.Empty, cancellationToken);
 
-    public Task GoHomeAsync(CancellationToken cancellationToken = default)
-    {
-        var payload = new byte[16];
-        payload[1] = 0xFF;
-        return SendAsync(CtrlMessageType.GoHome, payload, cancellationToken);
-    }
-
     public async Task EnableFeaturesAsync(bool dualSense, CancellationToken cancellationToken = default)
     {
         if (dualSense)

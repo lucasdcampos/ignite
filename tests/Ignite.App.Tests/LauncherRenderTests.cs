@@ -45,7 +45,7 @@ public sealed unsafe class LauncherRenderTests : IDisposable
     [Fact]
     public void FirstRunStartsWithTheSetup()
     {
-        using var shell = new Shell(_services);
+        var shell = new Shell(_services);
 
         Assert.Equal(Page.Setup, shell.Page);
         Render(() => shell.Draw(null));
@@ -56,13 +56,13 @@ public sealed unsafe class LauncherRenderTests : IDisposable
     {
         _services.Account.Save(PsnAccountId.FromUserId(1));
         _services.Consoles.Save(new StoredConsole("PS5", "Living Room", "192.168.0.10", "00", "", "", 0));
-        using var shell = new Shell(_services);
+        var shell = new Shell(_services);
 
         Assert.Equal(Page.Home, shell.Page);
         var drawn = Render(() => shell.Draw(null));
         Assert.True(drawn > 0);
 
-        _services.Sharing.Share(new ConsoleEntry("PS5", "Living Room", null, ConsoleState.Unknown, true, null, DateTimeOffset.MinValue));
+        _services.Sharing.Share(new ConsoleEntry("PS5", "Living Room", null, ConsoleState.Unknown, true, null));
         Assert.NotNull(_services.Sharing.Error);
         Render(() => shell.Draw(null));
     }
@@ -75,7 +75,7 @@ public sealed unsafe class LauncherRenderTests : IDisposable
         var download = new TaskCompletionSource();
         _updates.Download = download.Task;
         _services.Settings.Save(_services.Settings.Current with { SetupCompleted = true });
-        using var shell = new Shell(_services);
+        var shell = new Shell(_services);
         var updater = _services.Updater;
 
         updater.Start();
@@ -99,7 +99,7 @@ public sealed unsafe class LauncherRenderTests : IDisposable
     [Fact]
     public void EveryPanelAndScreenDraws()
     {
-        using var signIn = new SignInPanel(_services);
+        var signIn = new SignInPanel(_services);
         var pairing = new PairingPanel(_services);
         var forget = new ForgetConsoleDialog(_services);
         var settings = new SettingsScreen(_services, signIn, forget);

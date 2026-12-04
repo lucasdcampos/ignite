@@ -7,8 +7,7 @@ OAuth 2.0 authorization-code flow the official Remote Play app uses.
 
 The flow uses the official Remote Play app's OAuth client (a public client id and secret),
 built into Ignite as `PsnOAuthOptions.RemotePlayApp`. The `IGNITE_PSN_CLIENT_ID` and
-`IGNITE_PSN_CLIENT_SECRET` environment variables, or `psnClientId` / `psnClientSecret` in the
-settings file, override it (`PsnOAuthOptions.Resolve`).
+`IGNITE_PSN_CLIENT_SECRET` environment variables override it (`PsnOAuthOptions.Resolve`).
 
 Requests to the token endpoint authenticate with HTTP Basic auth using
 `client_id:client_secret`.

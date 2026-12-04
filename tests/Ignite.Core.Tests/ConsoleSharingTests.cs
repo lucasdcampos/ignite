@@ -121,7 +121,7 @@ public sealed class ConsoleSharingTests
     });
 
     private static ConsoleEntry Entry(IPAddress? address) =>
-        new("PS5", "Living Room", address, ConsoleState.Ready, true, null, DateTimeOffset.UnixEpoch);
+        new("PS5", "Living Room", address, ConsoleState.Ready, true, null);
 
     private sealed class FakeRelay(IPAddress console) : IConsoleRelay
     {

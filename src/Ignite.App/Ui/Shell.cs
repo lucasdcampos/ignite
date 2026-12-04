@@ -16,7 +16,7 @@ internal enum Page
 }
 
 /// <summary>The window chrome (background, top bar) and navigation between the launcher pages.</summary>
-internal sealed class Shell : IDisposable
+internal sealed class Shell
 {
     private readonly AppServices _services;
     private readonly SignInPanel _signIn;
@@ -61,8 +61,6 @@ internal sealed class Shell : IDisposable
     public event Action<PsnConsole>? InternetPlayRequested;
 
     public Page Page { get; private set; }
-
-    public void Dispose() => _signIn.Dispose();
 
     public void Draw(StreamController? lastStream)
     {
