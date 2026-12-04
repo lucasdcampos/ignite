@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Ignite.App.Video;
 
 namespace Ignite.App.Streaming;
@@ -46,7 +45,8 @@ internal sealed record StreamStatistics(
 /// <summary>Counts what a stream delivers and turns it into per-second figures about once a second.</summary>
 internal sealed class StreamStatisticsSampler
 {
-    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly TimeProvider _time;
+    private long _lastSample;
     private long _videoBytes;
     private long _fecRecoveries;
     private long _framesAtLastSample;
@@ -54,6 +54,12 @@ internal sealed class StreamStatisticsSampler
     private long _bytesAtLastSample;
     private (long Received, long Lost) _packetsAtLastSample;
     private StreamStatistics? _latest;
+
+    public StreamStatisticsSampler(TimeProvider? time = null)
+    {
+        _time = time ?? TimeProvider.System;
+        _lastSample = _time.GetTimestamp();
+    }
 
     /// <summary>Called from the receive thread for every video frame.</summary>
     public void RecordFrame(int bytes, bool recoveredWithFec)
@@ -67,7 +73,7 @@ internal sealed class StreamStatisticsSampler
     /// <param name="packets">Video packets received and lost since the stream started, when known.</param>
     public StreamStatistics? Sample(VideoPresenter presenter, string? decoder, int? rttMs, (long Received, long Lost)? packets = null, int framesLost = 0)
     {
-        var elapsed = _clock.Elapsed.TotalSeconds;
+        var elapsed = _time.GetElapsedTime(_lastSample).TotalSeconds;
         if (elapsed < 1)
             return _latest;
 
@@ -90,7 +96,7 @@ internal sealed class StreamStatisticsSampler
         _framesAtLastSample = frames;
         _interpolatedAtLastSample = interpolated;
         _bytesAtLastSample = bytes;
-        _clock.Restart();
+        _lastSample = _time.GetTimestamp();
         return _latest;
     }
 
