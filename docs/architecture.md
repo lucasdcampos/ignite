@@ -293,9 +293,11 @@ The protocol is described in [PSN Remote Play session](protocol/15-psn-session.m
   [SCE RUDP](protocol/17-rudp.md#order-of-the-internet-connection). Takion can borrow the
   data path socket: senkusha leaves it open (its receive loop polls instead of closing the
   socket) and the stream connection then takes it.
-- `Ignite.Core/Internet/InternetConnector` refreshes the PSN token (keeping a new refresh
-  token when PSN rotates it), opens the PSN session, punches the ctrl path and hands the
-  data path puncher to the session. The PSN session lives as long as the stream and is left
+- `Ignite.Core/Internet/InternetConnector` keeps a PSN access token until 5 minutes before it
+  expires and refreshes one at a time (keeping a new refresh token when PSN rotates it, so a
+  second refresh with the old one cannot fail); the PSN session asks it for a valid token for
+  each request, so leaving a session that outlived its first token still works. The connector
+  opens the PSN session, punches the ctrl path and hands the data path puncher to the session. The PSN session lives as long as the stream and is left
   when the stream ends.
 - In the app, the home screen's "Over the internet" section lists the account's consoles
   from PSN and plays one with `StreamController.StartOverInternet`. A spectator link is not

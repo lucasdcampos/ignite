@@ -5,6 +5,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Ignite.Psn.RemotePlay;
 
+/// <summary>Returns a PSN access token that is valid now; a session may outlive the token it started with.</summary>
+public delegate Task<string> PsnAccessToken(CancellationToken cancellationToken);
+
 /// <summary>The keys a PSN session hands out for registration over PSN.</summary>
 public sealed record PsnSessionKeys(byte[] Data1, byte[] Data2, byte[] CustomData1);
 
@@ -22,7 +25,7 @@ public sealed partial class PsnRemotePlaySession : IAsyncDisposable
 
     private readonly PsnRemotePlayApi _api;
     private readonly IPsnPushChannel _push;
-    private readonly string _accessToken;
+    private readonly PsnAccessToken _accessToken;
     private readonly Channel<PsnNotification> _notifications = Channel.CreateUnbounded<PsnNotification>();
     private readonly Channel<string> _messages = Channel.CreateUnbounded<string>();
     private readonly CancellationTokenSource _stop = new();
@@ -30,7 +33,7 @@ public sealed partial class PsnRemotePlaySession : IAsyncDisposable
     private readonly ILogger _logger;
     private string? _consoleDuid;
 
-    private PsnRemotePlaySession(PsnRemotePlayApi api, IPsnPushChannel push, string accessToken, ILogger? logger)
+    private PsnRemotePlaySession(PsnRemotePlayApi api, IPsnPushChannel push, PsnAccessToken accessToken, ILogger? logger)
     {
         _api = api;
         _push = push;
@@ -44,12 +47,12 @@ public sealed partial class PsnRemotePlaySession : IAsyncDisposable
     public long AccountId { get; private set; }
 
     /// <summary>Creates a session bound to <paramref name="push"/>, which the session then owns.</summary>
-    public static async Task<PsnRemotePlaySession> OpenAsync(PsnRemotePlayApi api, IPsnPushChannel push, string accessToken, ILogger? logger = null, CancellationToken cancellationToken = default)
+    public static async Task<PsnRemotePlaySession> OpenAsync(PsnRemotePlayApi api, IPsnPushChannel push, PsnAccessToken accessToken, ILogger? logger = null, CancellationToken cancellationToken = default)
     {
         var session = new PsnRemotePlaySession(api, push, accessToken, logger);
         try
         {
-            (session.SessionId, session.AccountId) = await api.CreateSessionAsync(accessToken, Guid.NewGuid().ToString(), cancellationToken);
+            (session.SessionId, session.AccountId) = await api.CreateSessionAsync(await accessToken(cancellationToken), Guid.NewGuid().ToString(), cancellationToken);
             await session.WaitForAllAsync([PsnNotification.SessionCreated, PsnNotification.MemberCreated], _ => true, "the session to be created", cancellationToken);
             return session;
         }
@@ -66,7 +69,7 @@ public sealed partial class PsnRemotePlaySession : IAsyncDisposable
         _consoleDuid = consoleDuid;
         var data1 = RandomNumberGenerator.GetBytes(KeySize);
         var data2 = RandomNumberGenerator.GetBytes(KeySize);
-        await _api.StartRemotePlayAsync(_accessToken, consoleDuid, AccountId, SessionId, data1, data2, cancellationToken);
+        await _api.StartRemotePlayAsync(await _accessToken(cancellationToken), consoleDuid, AccountId, SessionId, data1, data2, cancellationToken);
 
         byte[]? customData1 = null;
         await WaitForAllAsync(
@@ -81,8 +84,11 @@ public sealed partial class PsnRemotePlaySession : IAsyncDisposable
         return new PsnSessionKeys(data1, data2, customData1!);
     }
 
-    public Task SendMessageAsync(string body, CancellationToken cancellationToken = default) =>
-        _api.SendSessionMessageAsync(_accessToken, SessionId, AccountId, _consoleDuid ?? throw new InvalidOperationException("The session has not been started."), body, cancellationToken);
+    public async Task SendMessageAsync(string body, CancellationToken cancellationToken = default)
+    {
+        var consoleDuid = _consoleDuid ?? throw new InvalidOperationException("The session has not been started.");
+        await _api.SendSessionMessageAsync(await _accessToken(cancellationToken), SessionId, AccountId, consoleDuid, body, cancellationToken);
+    }
 
     /// <summary>Returns the body of the next session message from the console.</summary>
     public async Task<string> ReceiveMessageAsync(CancellationToken cancellationToken = default)
@@ -104,7 +110,7 @@ public sealed partial class PsnRemotePlaySession : IAsyncDisposable
             try
             {
                 using var timeout = new CancellationTokenSource(LeaveTimeout);
-                await _api.LeaveSessionAsync(_accessToken, SessionId, timeout.Token);
+                await _api.LeaveSessionAsync(await _accessToken(timeout.Token), SessionId, timeout.Token);
                 await WaitForAnyAsync([PsnNotification.MemberDeleted, PsnNotification.SessionDeleted], timeout.Token);
             }
             catch (Exception e) when (e is PsnException or HttpRequestException or OperationCanceledException or ChannelClosedException)

@@ -13,8 +13,9 @@ client and the console; PSN never carries stream data.
   (*Settings → System → Remote Play*).
 - The console is on, or in rest mode with *Stay connected to the internet* enabled.
 - The client has a PSN access token from the sign-in flow ([PSN account](02-psn-account.md)),
-  obtained with a client device id (below). Access tokens expire (`expires_in`), so the
-  client refreshes the token before every connection.
+  obtained with a client device id (below). Access tokens expire (`expires_in`): Ignite reuses
+  one until 5 minutes before it expires and then refreshes it, and every request of a session
+  (leaving it included, which can happen hours later) asks for a currently valid token.
 - No registration is needed beforehand: every internet connection registers again with keys
   that the session hands out ([registration over PSN](04-registration.md#registration-over-psn)).
 

@@ -137,7 +137,7 @@ public class PsnRemotePlayTests
             return new HttpResponseMessage(HttpStatusCode.OK);
         });
 
-        var session = await PsnRemotePlaySession.OpenAsync(api, push, Token, cancellationToken: timeout.Token);
+        var session = await PsnRemotePlaySession.OpenAsync(api, push, _ => Task.FromResult(Token), cancellationToken: timeout.Token);
         Assert.Equal((SessionId, 42L), (session.SessionId, session.AccountId));
 
         var keys = await session.StartAsync(ConsoleDuid, timeout.Token);
@@ -176,7 +176,7 @@ public class PsnRemotePlayTests
 
             return new HttpResponseMessage(HttpStatusCode.OK);
         });
-        await using var session = await PsnRemotePlaySession.OpenAsync(api, push, Token);
+        await using var session = await PsnRemotePlaySession.OpenAsync(api, push, _ => Task.FromResult(Token));
         using var cancel = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => session.StartAsync(ConsoleDuid, cancel.Token));

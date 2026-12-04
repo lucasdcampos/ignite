@@ -26,12 +26,17 @@ public sealed partial class InternetConnector
     private readonly PathPuncher _puncher;
     private readonly ILoggerFactory _log;
     private readonly ILogger _logger;
+    private readonly TimeProvider _time;
+    private readonly Lock _tokenLock = new();
+    private Task<PsnTokens>? _tokens;
+    private string? _tokensFrom;
 
-    public InternetConnector(HttpClient http, PsnOAuthOptions options, AccountStore account, RpCryptTables tables, ILoggerFactory? log = null)
-        : this(new PsnAuthClient(http, options), new PsnRemotePlayApi(http), account, tables,
+    public InternetConnector(HttpClient http, PsnOAuthOptions options, AccountStore account, RpCryptTables tables, ILoggerFactory? log = null, TimeProvider? time = null)
+        : this(new PsnAuthClient(http, options, time), new PsnRemotePlayApi(http), account, tables,
             async (fqdn, token, cancellationToken) => await PsnPushChannel.ConnectAsync(fqdn, token, cancellationToken),
             new PathPuncher((log ?? NullLoggerFactory.Instance).CreateLogger<PathPuncher>()),
-            log)
+            log,
+            time)
     {
     }
 
@@ -42,8 +47,10 @@ public sealed partial class InternetConnector
         RpCryptTables tables,
         Func<string, string, CancellationToken, Task<IPsnPushChannel>> connectPush,
         PathPuncher puncher,
-        ILoggerFactory? log = null)
+        ILoggerFactory? log = null,
+        TimeProvider? time = null)
     {
+        _time = time ?? TimeProvider.System;
         _log = log ?? NullLoggerFactory.Instance;
         _logger = _log.CreateLogger<InternetConnector>();
         _auth = auth;
@@ -53,6 +60,9 @@ public sealed partial class InternetConnector
         _connectPush = connectPush;
         _puncher = puncher;
     }
+
+    /// <summary>How long an access token must still be valid to be reused.</summary>
+    internal static readonly TimeSpan TokenMargin = TimeSpan.FromMinutes(5);
 
     /// <summary>Internet connections need a PSN sign-in that left a refresh token.</summary>
     public bool Available => _account.RefreshToken is not null;
@@ -80,7 +90,7 @@ public sealed partial class InternetConnector
         Step("Signing in to PSN...");
         var token = await AccessTokenAsync(cancellationToken);
         var push = await _connectPush(await _api.GetPushServerAsync(token, cancellationToken), token, cancellationToken);
-        var psn = await PsnRemotePlaySession.OpenAsync(_api, push, token, _log.CreateLogger<PsnRemotePlaySession>(), cancellationToken);
+        var psn = await PsnRemotePlaySession.OpenAsync(_api, push, AccessTokenAsync, _log.CreateLogger<PsnRemotePlaySession>(), cancellationToken);
         var signaling = new InternetSignaling(psn, _log.CreateLogger<PunchSession>());
         try
         {
@@ -105,14 +115,45 @@ public sealed partial class InternetConnector
         }
     }
 
+    /// <summary>
+    /// An access token valid for at least <see cref="TokenMargin"/>. Tokens are reused until then,
+    /// and one refresh at a time runs: PSN may rotate the refresh token, and a second refresh
+    /// with the old one would fail.
+    /// </summary>
     private async Task<string> AccessTokenAsync(CancellationToken cancellationToken)
     {
         var refreshToken = _account.RefreshToken
             ?? throw new PsnException("Sign in with PSN to play over the internet.");
-        var tokens = await _auth.RefreshAsync(refreshToken, cancellationToken);
+        Task<PsnTokens> tokens;
+        lock (_tokenLock)
+        {
+            if (_tokens is null || _tokensFrom != refreshToken || !IsFresh(_tokens))
+            {
+                _tokens = RefreshAsync(refreshToken);
+                _tokensFrom = refreshToken;
+            }
+
+            tokens = _tokens;
+        }
+
+        return (await tokens.WaitAsync(cancellationToken)).AccessToken;
+    }
+
+    private bool IsFresh(Task<PsnTokens> tokens) =>
+        !tokens.IsCompleted || (tokens.IsCompletedSuccessfully && tokens.Result.ExpiresAt - TokenMargin > _time.GetUtcNow());
+
+    // Not cancelled with the caller: another caller may be waiting for the same refresh.
+    private async Task<PsnTokens> RefreshAsync(string refreshToken)
+    {
+        var tokens = await _auth.RefreshAsync(refreshToken, CancellationToken.None);
         if (tokens.RefreshToken is { } next && next != refreshToken)
+        {
             _account.ReplaceRefreshToken(next);
-        return tokens.AccessToken;
+            lock (_tokenLock)
+                _tokensFrom = next;
+        }
+
+        return tokens;
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Connecting to {Console} over the internet")]
