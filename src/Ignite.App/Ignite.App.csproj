@@ -18,6 +18,7 @@
     <PackageReference Include="Hexa.NET.ImGui.Backends.SDL3" />
     <PackageReference Include="Hexa.NET.SDL3" />
     <PackageReference Include="Velopack" />
+    <PackageReference Include="Vortice.D3DCompiler" />
     <PackageReference Include="Vortice.Direct3D11" />
   </ItemGroup>
 
@@ -29,6 +30,7 @@
     <EmbeddedResource Include="Assets/Fonts/*.ttf" LogicalName="Ignite.App.Assets.Fonts.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Assets/Icons/*.png" LogicalName="Ignite.App.Assets.Icons.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Assets/Images/*.png" LogicalName="Ignite.App.Assets.Images.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Video/Shaders/*.hlsl" LogicalName="Ignite.App.Video.Shaders.%(Filename)%(Extension)" />
     <None Include="Assets/Fonts/*-LICENSE.txt" Link="licenses/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

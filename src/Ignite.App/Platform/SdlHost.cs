@@ -137,7 +137,7 @@ internal sealed unsafe class SdlHost : IDisposable
     }
 
     /// <summary>Refresh rate of the display showing the window, or 0 when unknown.</summary>
-    private float RefreshRate
+    public float RefreshRate
     {
         get
         {

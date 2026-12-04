@@ -136,6 +136,8 @@ internal static class Program
             {
                 var (width, height) = host.OutputSize;
                 stream!.DecodePending();
+                presenter.SmoothMotion = services.Settings.Current.SmoothMotion;
+                presenter.RefreshRate = host.RefreshRate;
                 presenter.Draw(width, height);
                 while (stream!.GamepadFeedback.TryDequeue(out var feedback))
                     feedback(gamepad);

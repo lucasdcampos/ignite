@@ -59,6 +59,9 @@ public sealed record AppSettings
 
     public bool VSync { get; init; } = true;
 
+    /// <summary>Shows interpolated pictures between the stream's own (docs/architecture.md#smooth-motion).</summary>
+    public bool SmoothMotion { get; init; }
+
     public bool Fullscreen { get; init; }
 
     /// <summary>Upper bound of the loss ratio reported to the console (docs/protocol/14-congestion.md).</summary>

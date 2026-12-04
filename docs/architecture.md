@@ -23,6 +23,7 @@ the traffic; it still works where hole punching cannot (both sides behind symmet
 | UI | Dear ImGui (Hexa.NET.ImGui) with the SDL3 platform and SDL_Renderer backends, own theme and widgets, Inter and Lucide fonts embedded | The UI is a small launcher (setup, console cards, settings, PIN/passcode prompts). One window and one render loop for both UI and video. See [User interface](#user-interface). |
 | Video decoding | FFmpeg through FFmpeg.AutoGen, D3D11VA on Windows / VAAPI on Linux with software fallback | Only realistic option for H.264/HEVC with hardware decoding on both platforms. H.264 is always decoded in software on Windows: FFmpeg's DXVA H.264 decoder drops slices past the 32nd and PS5 key frames have more (docs/protocol/11-video.md#decoder-input). Software decoding of a 1080p PS5 H.264 stream takes about 1 ms per frame. Software-decoded 10-bit pictures are repacked to P010. The build bundles an LGPL FFmpeg 9 (`build/Ffmpeg.targets`); `FfmpegLibrary` falls back to searching the usual install locations and accepts only libavcodec 63. |
 | Video presentation | SDL_Renderer textures (NV12, IYUV, P010) | Textures are created with the picture's colorspace (BT.709 limited, or BT.2020 PQ limited for HDR): SDL would otherwise assume BT.601 for YUV and refuse P010. On an SDR output SDL tone maps HDR pictures. Windows: the decoder shares SDL's D3D11 device and each picture is copied GPU-to-GPU into the SDL texture (no system-memory round trip). SDL creates that device single-threaded, so in this mode decoding runs on the render thread. Elsewhere pictures are copied back to system memory and uploaded. The newest picture always wins. |
+| Frame interpolation | Direct3D 11 compute shaders on SDL's device (Vortice.Direct3D11), HLSL compiled at run time with Windows' `d3dcompiler_47.dll` (Vortice.D3DCompiler) | Optional [smooth motion](#smooth-motion) works on the decoded pictures where they already are, on the GPU, without touching SDL's graphics pipeline state. Windows only for now. |
 | Audio decoding | Concentus (managed Opus) | No native dependency; the console sends Opus. |
 | Crypto | `System.Security.Cryptography` (AES, HMAC-SHA256, SHA-256, secp256k1 ECDH) plus an own GHASH for the 16-byte-IV GMAC | Avoid native crypto dependencies. |
 | Protobuf | Google.Protobuf with an own `takion.proto` subset | Stream connection messages are protobuf (proto2). |
@@ -109,7 +110,8 @@ technical options stay behind "Customize" and "Advanced".
     paired, or nothing answered within 6 s (with hints about the address, the VPN and sharing).
   - **Settings**: quality presets (Performance 720p/H.264/10 Mbps, Balanced 1080p/HEVC/15 Mbps,
     Quality 1080p/HEVC/30 Mbps, all 60 fps) with custom values (360p to 1080p, since the console
-    rejects higher resolutions), display toggles, account, consoles, keyboard controls and
+    rejects higher resolutions), display toggles (fullscreen, VSync, hardware decoding and, on
+    Windows, smooth motion), account, consoles, keyboard controls and
     advanced options. Settings saved by versions that offered 1440p/2160p load as 1080p.
     Disconnects caused by rejected video settings and "in use" errors are explained in plain
     words (`StreamEndMessages`).
@@ -126,8 +128,8 @@ technical options stay behind "Customize" and "Advanced".
     panel opens above the bar, over the settings button.
   - `StreamPanel` (settings button or F1, closed with F1, Escape or its close button) shows
     the stream's status (picture size and frame rate, bandwidth, latency, decoder, recovered
-    packets, requested quality) and the settings that can change while playing. VSync applies
-    at once. Resolution, frame rate, video format, bitrate and hardware decoding are fixed for a
+    packets, smooth motion, requested quality) and the settings that can change while playing.
+    VSync and smooth motion apply at once. Resolution, frame rate, video format, bitrate and hardware decoding are fixed for a
     session ([changing the quality](protocol/09-stream-connection.md#changing-the-quality)), so
     "Apply and restart" saves them and starts a new session to the same console. The console
     reports "in use" for a few seconds after a session ends, so every stream start retries
@@ -162,6 +164,52 @@ technical options stay behind "Customize" and "Advanced".
   without the faint haze left by its background removal).
 - PSN sign-in ends on a redirect page the app cannot intercept: the user copies its address
   and the app picks it up from the clipboard (or a "Paste address" button).
+
+## Smooth motion
+
+A console streams only the pictures the game renders: a game that runs at 30 fps sends 30
+different pictures per second even when the stream was requested at 60 fps. Smooth motion
+(off by default, "experimental" in Settings and in the stream settings, Windows only) shows a
+computed picture between every two decoded ones, so a 30 fps stream looks like 60 fps. The
+user is expected to request 30 fps, which also gives each picture twice the bitrate.
+
+- `Video/MotionInterpolator` runs Direct3D 11 compute shaders (`Video/Shaders/MotionInterpolation.hlsl`,
+  compiled on first use in about 0.4 s) on the renderer's device. Every picture is stored as
+  NV12 or P010 in one of two slots: decoder pictures are copied from their slice of the
+  decoder's texture array, pictures in system memory are uploaded (planar 4:2:0 is interleaved
+  into NV12). Each picture gets a luma pyramid at 1/2, 1/4, 1/8 and 1/16 of its size.
+- Motion is estimated from the coarsest level down, one vector per 4x4 level pixels (8x8
+  full-resolution pixels at the finest level): an exhaustive search of ±8 level pixels at 1/16
+  (±128 full-resolution pixels between pictures), then on each finer level the parent cell's
+  vector and its neighbours' are tried and the best one is refined by one level pixel and by
+  half of one. A small cost for straying from the parent's vector keeps flat areas still, and
+  a 3x3 median after each level removes single wrong vectors.
+- Matching is bilateral: a vector is judged at the midpoint by sampling the previous picture
+  half a vector back and the next picture half a vector forward. The midpoint picture is built
+  the same way, so every pixel has a source in both pictures and there are no holes to fill.
+- The midpoint is built per 2x2 luma block. A block that did not change between the pictures
+  (mean luma difference under about 3 of 255 levels) stands still: bilateral matching alone
+  can see through a static overlay to the moving background behind it, and a game's HUD would
+  vanish from the interpolated picture. Other blocks pick the best match among the smooth
+  field, the field one cell away in each direction and standing still. Luma and chroma are
+  written straight into the NV12/P010 planes through typed unordered access views, and the
+  result is copied into SDL's texture like a decoded picture.
+- `Video/FramePacer` shows the midpoint as soon as a picture arrives and the picture itself
+  half a picture interval later (the median of the last 9 intervals; gaps over 100 ms are
+  stalls and do not count). It interpolates only when a picture lasts at least 1.8 display
+  refreshes, so a 60 fps stream on a 60 Hz display is shown as it comes and the status says
+  "Standing by". The added delay is half a picture interval (17 ms at 30 fps) plus the GPU time.
+- Measured on an NVIDIA GTX 1660 at 1080p: 0.4 to 0.6 ms per picture for the copy and the
+  pyramid, 2.0 to 2.5 ms per interpolated picture.
+- Limits: the game's own motion vectors and depth are not available, so things that appear
+  from behind others ghost, motion of more than about 140 pixels between pictures is not
+  found, content entering at the picture's edges smears, and a scene cut gives one blended
+  picture. Linux needs another implementation, since its SDL renderer is not Direct3D 11.
+
+Verified with synthetic pictures (known motion, a static overlay, NV12, P010 and planar input)
+and with decoded clips (HEVC decoded on the GPU without copies, 10-bit HEVC, H.264 decoded in
+software) presented through a hidden SDL Direct3D 11 window. Not yet verified on a console
+stream.
 
 ## Internet connection
 
@@ -358,6 +406,9 @@ verified: running the AppImage on Linux, and an update between two GitHub releas
 - Relay tests forward real datagrams and TCP connections between loopback sockets that play
   the client and the console. Spectator tests run a link and a listener over loopback and
   feed console packets encrypted with a known key to a relayed session.
+- Smooth motion tests move a synthetic picture by known amounts and check that the interpolated
+  picture shows it halfway with a static overlay left in place (they need a Direct3D 11
+  device, hardware or WARP, and do nothing without one); frame pacing has unit tests.
 - App tests check DualSense effects against byte vectors, capture SDL effect submission and
   resets with a virtual gamepad, and exercise native SDL resampling to verify channel
   routing, sample counts, continuity and the haptics queue's latency bound without hardware.

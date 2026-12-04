@@ -2,6 +2,7 @@ using System.Numerics;
 using Hexa.NET.ImGui;
 using Ignite.App.Streaming;
 using Ignite.App.Ui;
+using Ignite.App.Video;
 using Ignite.Core.Consoles;
 using Ignite.Core.Storage;
 using Ignite.Core.Updates;
@@ -120,8 +121,8 @@ public sealed unsafe class LauncherRenderTests : IDisposable
     {
         var panel = new StreamPanel(_services.Settings);
         var running = _services.Settings.Current;
-        var statistics = new StreamStatistics(59.9, 14.2, 3, "d3d11va (zero-copy)", 1920, 1080, 4);
-        var bottom = new Vector2(640, 600);
+        var statistics = new StreamStatistics(29.9, 14.2, 3, "d3d11va (zero-copy)", 1920, 1080, 4, SmoothMotionState.Active, 59.8);
+        var bottom = new Vector2(640, 720);
 
         Render(() => StreamToolbar.Draw(fullscreen: false, playing: true, opacity: 1, out _));
         Render(() => StreamToolbar.Draw(fullscreen: true, playing: false, opacity: 0.5f, out _));

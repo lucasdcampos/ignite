@@ -33,6 +33,8 @@ The public OAuth client id/secret of the official Remote Play app are built in
 | Hexa.NET.SDL3 | 1.2.17 | SDL3 bindings and native SDL3 binaries | MIT (bindings), zlib (SDL3) | |
 | Hexa.NET.ImGui | 2.2.9 | Dear ImGui bindings and native cimgui | MIT | |
 | Hexa.NET.ImGui.Backends, .Backends.SDL3 | 1.0.18 | ImGui SDL3 platform and SDL_Renderer backends | MIT | |
+| Vortice.Direct3D11 (with Vortice.DXGI, Vortice.DirectX, Vortice.Mathematics) | 3.8.3 | Direct3D 11 interop on Windows: sharing SDL's device with the decoder, GPU copies, smooth motion | MIT | |
+| Vortice.D3DCompiler | 3.8.3 | Compiles the smooth motion shaders at run time | MIT | Calls `d3dcompiler_47.dll`, which is part of Windows; nothing native is shipped. Keep it on the same version as Vortice.Direct3D11. |
 | System.Security.Cryptography.ProtectedData | 10.0.0 | DPAPI for stored secrets on Windows | MIT | |
 | Velopack | 1.2.161 | Installed-version detection, update download and install | MIT | No dependencies on .NET 10. `vpk` adds its native updater executable to the packages. |
 | vpk (build only) | 1.2.161 | Packages releases and uploads them to GitHub (`dotnet tool restore`) | MIT | Local tool in `dotnet-tools.json`; keep it on the same version as Velopack |

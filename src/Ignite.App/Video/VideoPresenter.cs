@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Hexa.NET.SDL3;
 using Ignite.Media;
@@ -6,10 +7,25 @@ using Vortice.Mathematics;
 
 namespace Ignite.App.Video;
 
+internal enum SmoothMotionState
+{
+    Off,
+
+    /// <summary>The renderer does not use Direct3D 11, or the shaders could not be created.</summary>
+    Unavailable,
+
+    /// <summary>On, but the stream is too fast for the display (or its rate is still being measured).</summary>
+    StandingBy,
+
+    Active,
+}
+
 /// <summary>
 /// Hands the newest decoded picture from the decoder thread to the render thread and draws it
 /// letterboxed. Older pictures are dropped so presentation never lags behind decoding.
 /// GPU pictures are copied into the SDL texture inside the GPU; CPU pictures are uploaded.
+/// With smooth motion every picture goes through <see cref="MotionInterpolator"/>, and
+/// <see cref="FramePacer"/> decides when the interpolated and the real pictures are shown.
 /// </summary>
 internal sealed unsafe class VideoPresenter : IVideoFrameSink, IDisposable
 {
@@ -24,12 +40,17 @@ internal sealed unsafe class VideoPresenter : IVideoFrameSink, IDisposable
     private readonly ID3D11Device? _device;
     private readonly ID3D11DeviceContext? _context;
     private readonly Lock _lock = new();
+    private readonly FramePacer _pacer = new();
+    private MotionInterpolator? _interpolator;
+    private bool _interpolatorFailed;
+    private bool _smoothing;
+    private VideoColorSpace _smoothColorSpace;
     private PendingFrame? _pending;
     private PendingFrame? _spare;
     private GpuVideoFrame? _pendingGpu;
     private SDLTexturePtr _texture;
     private ID3D11Resource? _textureResource;
-    private (int Width, int Height, VideoPixelFormat Format, VideoColorSpace ColorSpace) _textureShape;
+    private (int Width, int Height, VideoPixelFormat Format, VideoColorSpace ColorSpace, SDLTextureAccess Access) _textureShape;
 
     /// <param name="d3d11Device">The renderer's ID3D11Device, or zero when it is not Direct3D 11.</param>
     public VideoPresenter(SDLRendererPtr renderer, nint d3d11Device)
@@ -48,9 +69,23 @@ internal sealed unsafe class VideoPresenter : IVideoFrameSink, IDisposable
     /// <summary>Device to share with the decoder so frames stay on the GPU, or zero.</summary>
     public nint SharedDevice => _device?.NativePointer ?? 0;
 
+    /// <summary>Decoded pictures shown (interpolated ones not included).</summary>
     public long FramesPresented { get; private set; }
 
+    public long FramesInterpolated { get; private set; }
+
     public (int Width, int Height) VideoSize => (_textureShape.Width, _textureShape.Height);
+
+    /// <summary>Set by the render loop from the settings; applies from the next picture.</summary>
+    public bool SmoothMotion { get; set; }
+
+    /// <summary>Refresh rate of the display, or 0 when unknown.</summary>
+    public float RefreshRate { get; set; }
+
+    public SmoothMotionState SmoothMotionState => !SmoothMotion ? SmoothMotionState.Off
+        : _device is null || _interpolatorFailed ? SmoothMotionState.Unavailable
+        : _pacer.Interpolating ? SmoothMotionState.Active
+        : SmoothMotionState.StandingBy;
 
     /// <summary>Called on the render thread (the decoder shares its device); keeps only the newest GPU picture.</summary>
     public void OnGpuFrame(GpuVideoFrame frame)
@@ -97,7 +132,11 @@ internal sealed unsafe class VideoPresenter : IVideoFrameSink, IDisposable
             _pendingGpu = null;
         }
 
-        if (gpuFrame is not null)
+        if (StartSmoothing())
+        {
+            DrawSmooth(frame, gpuFrame);
+        }
+        else if (gpuFrame is not null)
         {
             using (gpuFrame)
             {
@@ -108,15 +147,19 @@ internal sealed unsafe class VideoPresenter : IVideoFrameSink, IDisposable
         else if (frame is not null)
         {
             Upload(frame);
+            FramesPresented++;
+        }
+
+        if (frame is not null)
+        {
             lock (_lock)
                 _spare ??= frame;
-            FramesPresented++;
         }
 
         if (_texture.IsNull)
             return;
 
-        var (width, height, _, _) = _textureShape;
+        var (width, height, _, _, _) = _textureShape;
         var scale = Math.Min((float)outputWidth / width, (float)outputHeight / height);
         var destination = new SDLFRect
         {
@@ -140,18 +183,95 @@ internal sealed unsafe class VideoPresenter : IVideoFrameSink, IDisposable
 
         gpuFrame?.Dispose();
         DestroyTexture();
+        _pacer.Reset();
+        _interpolator?.Reset();
     }
 
     public void Dispose()
     {
         Clear();
+        _interpolator?.Dispose();
         _context?.Dispose();
         _device?.Dispose();
     }
 
+    /// <summary>True when smooth motion handles this frame; starts it over after it was off.</summary>
+    private bool StartSmoothing()
+    {
+        var smoothing = SmoothMotion && _device is not null && !_interpolatorFailed;
+        if (smoothing && _interpolator is null)
+        {
+            _interpolator = MotionInterpolator.TryCreate(_device!);
+            _interpolatorFailed = _interpolator is null;
+            smoothing = !_interpolatorFailed;
+        }
+
+        if (smoothing && !_smoothing)
+        {
+            _pacer.Reset();
+            _interpolator!.Reset();
+        }
+
+        _smoothing = smoothing;
+        return smoothing;
+    }
+
+    private void DrawSmooth(PendingFrame? frame, GpuVideoFrame? gpuFrame)
+    {
+        var interpolator = _interpolator!;
+        var now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+        var refreshInterval = RefreshRate > 0 ? 1 / RefreshRate : 1 / 60.0;
+        if (gpuFrame is not null)
+        {
+            using (gpuFrame)
+            {
+                Marshal.AddRef(gpuFrame.Texture);
+                using var source = new ID3D11Resource(gpuFrame.Texture);
+                interpolator.Push(source, gpuFrame.ArrayIndex, gpuFrame.Width, gpuFrame.Height, gpuFrame.Format);
+                _smoothColorSpace = gpuFrame.ColorSpace;
+            }
+        }
+        else if (frame is not null)
+        {
+            interpolator.Upload(frame.Buffer, frame.Planes, frame.Width, frame.Height, frame.Format);
+            _smoothColorSpace = frame.ColorSpace;
+        }
+        else
+        {
+            if (_pacer.OnRefresh(now, refreshInterval))
+                Show(interpolator.Latest);
+            return;
+        }
+
+        FramesPresented++;
+        if (_pacer.OnPicture(now, refreshInterval, interpolator.HasPair) == PacerAction.ShowMidpoint)
+        {
+            interpolator.Interpolate();
+            Show(interpolator.Output);
+            FramesInterpolated++;
+        }
+        else
+        {
+            Show(interpolator.Latest);
+        }
+    }
+
+    private void Show(ID3D11Texture2D picture)
+    {
+        var interpolator = _interpolator!;
+        CopyToTexture(picture, 0, interpolator.Width, interpolator.Height, interpolator.Format, _smoothColorSpace);
+    }
+
     private bool CopyGpuFrame(GpuVideoFrame frame)
     {
-        if (_context is null || !EnsureTexture(frame.Width, frame.Height, frame.Format, frame.ColorSpace, SDLTextureAccess.Static))
+        Marshal.AddRef(frame.Texture);
+        using var source = new ID3D11Resource(frame.Texture);
+        return CopyToTexture(source, frame.ArrayIndex, frame.Width, frame.Height, frame.Format, frame.ColorSpace);
+    }
+
+    private bool CopyToTexture(ID3D11Resource source, int subresource, int width, int height, VideoPixelFormat format, VideoColorSpace colorSpace)
+    {
+        if (_context is null || !EnsureTexture(width, height, format, colorSpace, SDLTextureAccess.Static))
             return false;
 
         if (_textureResource is null)
@@ -163,10 +283,8 @@ internal sealed unsafe class VideoPresenter : IVideoFrameSink, IDisposable
             _textureResource = new ID3D11Resource(pointer);
         }
 
-        Marshal.AddRef(frame.Texture);
-        using var source = new ID3D11Resource(frame.Texture);
         SDL.FlushRenderer(_renderer);
-        _context.CopySubresourceRegion(_textureResource, 0, 0, 0, 0, source, (uint)frame.ArrayIndex, new Box(0, 0, 0, frame.Width, frame.Height, 1));
+        _context.CopySubresourceRegion(_textureResource, 0, 0, 0, 0, source, (uint)subresource, new Box(0, 0, 0, width, height, 1));
         return true;
     }
 
@@ -196,7 +314,7 @@ internal sealed unsafe class VideoPresenter : IVideoFrameSink, IDisposable
 
     private bool EnsureTexture(int width, int height, VideoPixelFormat format, VideoColorSpace colorSpace, SDLTextureAccess access)
     {
-        var shape = (width, height, format, colorSpace);
+        var shape = (width, height, format, colorSpace, access);
         if (!_texture.IsNull && shape == _textureShape)
             return true;
 

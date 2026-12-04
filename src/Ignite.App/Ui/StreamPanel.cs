@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using Hexa.NET.ImGui;
 using Ignite.App.Streaming;
+using Ignite.App.Video;
 using Ignite.Core.Settings;
 
 namespace Ignite.App.Ui;
@@ -110,6 +111,8 @@ internal sealed class StreamPanel
             if (statistics.RttMs is { } rtt)
                 Stat("Latency", $"{rtt} ms");
             Stat("Decoder", statistics.Decoder ?? "-");
+            if (DescribeSmoothMotion(statistics) is { } smoothMotion)
+                Stat("Smooth motion", smoothMotion);
             Stat("Recovered packets", statistics.FecRecoveries.ToString(CultureInfo.InvariantCulture));
         }
 
@@ -135,7 +138,20 @@ internal sealed class StreamPanel
         var vsync = settings.VSync;
         if (Widgets.Toggle("VSync", "Avoids tearing. Off gives the lowest delay.", ref vsync))
             _settings.Save(settings with { VSync = vsync });
+        if (!OperatingSystem.IsWindows())
+            return;
+        var smoothMotion = settings.SmoothMotion;
+        if (Widgets.Toggle("Smooth motion (experimental)", "Doubles a 30 fps stream with in-between pictures. Adds about 20 ms of delay.", ref smoothMotion))
+            _settings.Save(settings with { SmoothMotion = smoothMotion });
     }
+
+    private static string? DescribeSmoothMotion(StreamStatistics statistics) => statistics.SmoothMotion switch
+    {
+        SmoothMotionState.Active => $"{statistics.ShownFps:0} fps shown",
+        SmoothMotionState.StandingBy => "Standing by (stream is fast enough)",
+        SmoothMotionState.Unavailable => "Not available on this computer",
+        _ => null,
+    };
 
     /// <summary>The title with the apply button, which stays visible however far the panel scrolls.</summary>
     private void DrawHeader(AppSettings running, bool watching)

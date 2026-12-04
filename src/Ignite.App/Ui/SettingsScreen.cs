@@ -100,11 +100,20 @@ internal sealed class SettingsScreen
         var fullscreen = settings.Fullscreen;
         var vsync = settings.VSync;
         var hardware = settings.HardwareDecoding;
+        var smoothMotion = settings.SmoothMotion;
         var changed = Widgets.Toggle("Fullscreen while playing", "You can also switch any time with F11.", ref fullscreen);
         changed |= Widgets.Toggle("VSync", "Avoids tearing. Turn it off for the lowest possible delay.", ref vsync);
         changed |= Widgets.Toggle("Hardware decoding", "Uses your graphics card to decode the video. Applies to the next stream.", ref hardware);
+        if (OperatingSystem.IsWindows())
+        {
+            changed |= Widgets.Toggle(
+                "Smooth motion (experimental)",
+                "Your graphics card adds in-between pictures, so a 30 fps stream looks like 60 fps. Choose 30 fps in the quality to use it. Adds about 20 ms of delay.",
+                ref smoothMotion);
+        }
+
         if (changed)
-            Save(settings with { Fullscreen = fullscreen, VSync = vsync, HardwareDecoding = hardware });
+            Save(settings with { Fullscreen = fullscreen, VSync = vsync, HardwareDecoding = hardware, SmoothMotion = smoothMotion });
     }
 
     private void DrawConsoles()

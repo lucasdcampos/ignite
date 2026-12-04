@@ -28,7 +28,17 @@ internal enum StreamState
     Ended,
 }
 
-internal sealed record StreamStatistics(double Fps, double VideoMbps, long FecRecoveries, string? Decoder, int Width, int Height, int? RttMs);
+/// <param name="ShownFps">Pictures shown per second, interpolated ones included.</param>
+internal sealed record StreamStatistics(
+    double Fps,
+    double VideoMbps,
+    long FecRecoveries,
+    string? Decoder,
+    int Width,
+    int Height,
+    int? RttMs,
+    SmoothMotionState SmoothMotion = SmoothMotionState.Off,
+    double ShownFps = 0);
 
 /// <summary>
 /// Runs one Remote Play session: connects, decodes video on its own thread, plays audio and
@@ -64,6 +74,7 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
     private long _videoBytes;
     private long _fecRecoveries;
     private long _framesAtLastStats;
+    private long _interpolatedAtLastStats;
     private long _bytesAtLastStats;
     private StreamStatistics? _statistics;
 
@@ -153,6 +164,7 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
         if (elapsed >= 1 && (_session is not null || Watching))
         {
             var frames = _presenter.FramesPresented;
+            var interpolated = _presenter.FramesInterpolated;
             var bytes = Interlocked.Read(ref _videoBytes);
             var (width, height) = _presenter.VideoSize;
             _statistics = new StreamStatistics(
@@ -162,8 +174,11 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
                 DescribeDecoder(),
                 width,
                 height,
-                _session?.Network.RttMilliseconds);
+                _session?.Network.RttMilliseconds,
+                _presenter.SmoothMotionState,
+                (frames + interpolated - _framesAtLastStats - _interpolatedAtLastStats) / elapsed);
             _framesAtLastStats = frames;
+            _interpolatedAtLastStats = interpolated;
             _bytesAtLastStats = bytes;
             _statsClock.Restart();
         }
