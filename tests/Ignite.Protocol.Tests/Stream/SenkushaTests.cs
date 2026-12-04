@@ -114,7 +114,11 @@ public class SenkushaTests
                 if (TakionPackets.TypeOf(datagram) == TakionPacketType.Audio)
                 {
                     if (datagram.Length + IpUdpHeaderSize <= behavior.MtuOut)
+                    {
+                        // A non-zero RTT keeps the derived probe timeout above CI scheduling jitter.
+                        await Task.Delay(20, timeout.Token);
                         await console.SendAsync(datagram, timeout.Token);
+                    }
                     continue;
                 }
 

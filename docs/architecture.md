@@ -607,6 +607,8 @@ device as a decoder. The log-open failure test uses a directory at the log path,
 permits rotating files even when another handle has them open. Feedback timing tests advance
 an injected clock and wait for observed packets with a bounded timeout, avoiding packet-count
 assertions tied to the runner's scheduling speed.
+The fake senkusha console delays echoes by 20 ms so its measured RTT produces a realistic
+MTU-probe timeout instead of making the loopback test depend on the 5 ms minimum under load.
 
 - Protocol code is tested with known-answer vectors produced by a reference implementation
   (inputs chosen by us, only the outputs are kept) and with in-process fake consoles that
