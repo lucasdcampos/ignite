@@ -1,152 +1,136 @@
+using System.Numerics;
 using Hexa.NET.ImGui;
-using Ignite.Core.Settings;
 
 namespace Ignite.App.Ui;
 
-/// <summary>First-run setup: sign in, optionally pair a console, pick a quality.</summary>
+/// <summary>First-run setup: a welcome with one button that opens the PSN sign-in, the sign-in, and the consoles it found.</summary>
 internal sealed class SetupScreen
 {
-    private static readonly string[] StepNames = ["Sign in", "Pair (optional)", "Quality"];
+    private const string Column = "setup";
+    private const float ButtonWidth = 300;
 
     private readonly AppServices _services;
     private readonly SignInPanel _signIn;
-    private readonly PairingPanel _pairing;
     private SetupFlow _flow = new();
 
-    public SetupScreen(AppServices services, SignInPanel signIn, PairingPanel pairing)
+    public SetupScreen(AppServices services, SignInPanel signIn)
     {
         _services = services;
         _signIn = signIn;
-        _pairing = pairing;
     }
 
     public event Action? Finished;
 
-    public void Restart()
-    {
-        _flow = new SetupFlow();
-        _pairing.Reset();
-    }
+    public void Restart() => _flow = new SetupFlow();
 
     public void Draw()
     {
-        Widgets.BeginColumn("setup", 780);
-        Widgets.Space(36);
+        _flow.Update(_services.Account.AccountId is not null);
+        Widgets.BeginCenteredColumn(Column, 520);
         switch (_flow.Step)
         {
             case SetupStep.Welcome:
                 DrawWelcome();
                 break;
-            case SetupStep.Done:
-                DrawDone();
+            case SetupStep.SignIn:
+                DrawSignIn();
                 break;
             default:
-                DrawStep();
+                DrawDone();
                 break;
         }
 
-        Widgets.Space(40);
-        Widgets.EndColumn();
+        Widgets.EndCenteredColumn(Column);
     }
+
+    /// <summary>Lists what PSN found, for example "Found PS5-838 on your PlayStation account."</summary>
+    internal static string DescribeFound(IReadOnlyList<string> names) => names.Count switch
+    {
+        1 => $"Found {names[0]} on your PlayStation account.",
+        2 => $"Found {names[0]} and {names[1]} on your PlayStation account.",
+        _ => $"Found {names.Count} consoles on your PlayStation account.",
+    };
 
     private void DrawWelcome()
     {
-        Logo.Draw(150, centered: true);
+        Logo.Draw(84, centered: true);
+        Widgets.Space(20);
+        Widgets.Centered("Play your PS5 on this computer", Theme.TitleSize, bold: true);
         Widgets.Space(4);
-        Widgets.Centered("Welcome to Ignite", Theme.TitleSize + 4, bold: true);
-        Widgets.Centered("Play your PS5 on this computer, at home or from anywhere.", Theme.HeadingSize - 2, Theme.TextMuted);
+        Widgets.CenteredParagraph("Sign in with your PlayStation account and your consoles show up here, ready to play.", 400);
         Widgets.Space(28);
 
-        Widgets.BeginCard("before");
-        Widgets.Text("Before you start, have these ready", bold: true);
-        Widgets.Space(4);
-        Bullet(Icons.Power, "Your PS5, on or in rest mode, with Remote Play turned on in Settings > System > Remote Play.");
-        Bullet(Icons.User, "Your PlayStation Network email and password.");
-        Bullet(Icons.Gamepad, "A controller plugged into this computer. Optional: the keyboard works too.");
-        Widgets.EndCard();
-        Widgets.Space(28);
-
-        var width = Theme.Dp(260);
-        ImGui.SetCursorPosX((ImGui.GetContentRegionAvail().X - width) / 2);
-        if (Widgets.Button($"Get started  {Icons.ChevronRight}", ButtonKind.Primary, width))
-            _flow.Next();
-        ImGui.SetCursorPosX((ImGui.GetContentRegionAvail().X - width) / 2);
-        if (Widgets.Button("I'll do this later", ButtonKind.Ghost, width))
-            Finish();
-    }
-
-    private void DrawStep()
-    {
-        Widgets.Steps(StepNames, (int)_flow.Step - 1);
-        Widgets.Space(12);
-        Widgets.BeginCard("step");
-        switch (_flow.Step)
+        CenterNext(Theme.Dp(ButtonWidth));
+        if (Widgets.Button($"Sign in with PlayStation  {Icons.ExternalLink}", ButtonKind.Primary, Theme.Dp(ButtonWidth)))
         {
-            case SetupStep.SignIn:
-                Widgets.Title("Sign in to PlayStation Network");
-                Widgets.Space(4);
-                _signIn.Draw();
-                break;
-            case SetupStep.Pair:
-                Widgets.Title("Pair your PS5 (optional)");
-                Widgets.Muted("Your consoles on PlayStation Network play without pairing. Pairing a console on this network makes connecting at home faster and lets Ignite turn it on without the internet.");
-                Widgets.Space(8);
-                _pairing.Draw();
-                break;
-            case SetupStep.Quality:
-                Widgets.Title("Choose the picture quality");
-                Widgets.Muted("You can change this at any time in Settings.");
-                Widgets.Space(8);
-                if (QualityPicker.Draw(_services.Settings.Current.Quality) is { } preset)
-                    _services.Settings.Save(_services.Settings.Current with { Quality = preset.ToQuality() });
-                break;
+            if (_services.Account.AccountId is null)
+                _signIn.Begin();
+            _flow.Next();
         }
 
-        Widgets.EndCard();
-        Widgets.Space(16);
-        DrawFooter();
+        CenterNext(Theme.Dp(ButtonWidth));
+        if (Widgets.Button("Set up later", ButtonKind.Ghost, Theme.Dp(ButtonWidth)))
+            Finish();
+        Widgets.Space(24);
+        Widgets.CenteredParagraph("You sign in on PlayStation's website, so Ignite never sees your password.", 360, Theme.SmallSize, Theme.TextFaint);
     }
 
-    private void DrawFooter()
+    private void DrawSignIn()
     {
-        if (Widgets.Button($"{Icons.ArrowLeft}  Back", ButtonKind.Ghost))
+        Widgets.Title("Finish signing in");
+        Widgets.Space(2);
+        Widgets.Muted("Two quick steps in your browser.");
+        Widgets.Space(20);
+        Widgets.BeginCard("sign-in");
+        if (_signIn.Waiting)
+            _signIn.DrawWaiting();
+        else if (Widgets.Button($"Open the sign-in page  {Icons.ExternalLink}", ButtonKind.Primary))
+            _signIn.Begin();
+        Widgets.EndCard();
+        Widgets.Space(16);
+        if (Widgets.Button($"{Icons.ArrowLeft}  Back", ButtonKind.Ghost, small: true))
+        {
+            _signIn.Cancel();
             _flow.Back();
-
-        var canContinue = _flow.CanContinue(_services.Account.AccountId is not null);
-        var label = _flow.Step == SetupStep.Pair && _services.Consoles.Consoles.Count == 0 ? "Skip" : $"Continue  {Icons.ChevronRight}";
-        var width = MathF.Max(Widgets.ButtonWidth(label), Theme.Dp(180));
-        Widgets.SameLineRight(width);
-        if (Widgets.Button(label, canContinue ? ButtonKind.Primary : ButtonKind.Secondary, width, canContinue))
-            _flow.Next();
+        }
     }
 
     private void DrawDone()
     {
-        var paired = _services.Consoles.Consoles.Count > 0 || _services.Internet.Available;
-        Widgets.Space(40);
-        Widgets.Centered(Icons.CircleCheck, Theme.HeroSize, Theme.Success);
-        Widgets.Space(8);
-        Widgets.Centered("You're all set", Theme.TitleSize + 4, bold: true);
-        Widgets.Centered(paired ? "Pick your PS5 on the home screen to start playing." : "Sign in or pair your PS5 from the home screen whenever you're ready.", Theme.HeadingSize - 2, Theme.TextMuted);
-        Widgets.Space(8);
-        Widgets.Centered("While playing, press F1 for the stream menu and F11 for fullscreen.", Theme.SmallSize, Theme.TextFaint);
+        var size = Theme.Dp(56);
+        CenterNext(size);
+        var center = ImGui.GetCursorScreenPos() + new Vector2(size / 2);
+        ImGui.Dummy(new Vector2(size));
+        var drawList = ImGui.GetWindowDrawList();
+        drawList.AddCircleFilled(center, size / 2, Theme.U32(Theme.WithAlpha(Theme.Success, 0.12f)), 48);
+        Widgets.DrawCentered(drawList, Theme.Regular, 26, center, Theme.Success, Icons.Check);
+
+        Widgets.Space(20);
+        Widgets.Centered("You're all set", Theme.TitleSize, bold: true);
+        Widgets.Space(4);
+        var online = _services.Online;
+        if (online.Consoles.Count > 0)
+            Widgets.CenteredParagraph(DescribeFound([.. online.Consoles.Select(c => c.Name)]), 400);
+        else if (online.Loading)
+            Widgets.Progress("Looking for your consoles...", centered: true);
+        else if (_services.Consoles.Consoles.Count > 0)
+            Widgets.CenteredParagraph("Your consoles are waiting on the home screen.", 400);
+        else
+            Widgets.CenteredParagraph("No PS5 is linked to this account yet. You can pair one on this network from the home screen.", 400);
         Widgets.Space(28);
-        var width = Theme.Dp(260);
-        ImGui.SetCursorPosX((ImGui.GetContentRegionAvail().X - width) / 2);
-        if (Widgets.Button(paired ? $"{Icons.Play}  Start playing" : "Go to the home screen", ButtonKind.Primary, width))
+
+        CenterNext(Theme.Dp(ButtonWidth));
+        if (Widgets.Button("Start playing", ButtonKind.Primary, Theme.Dp(ButtonWidth)))
             Finish();
     }
 
     private void Finish()
     {
+        _signIn.Cancel();
         _services.Settings.Save(_services.Settings.Current with { SetupCompleted = true });
         Finished?.Invoke();
     }
 
-    private static void Bullet(string icon, string text)
-    {
-        Widgets.Text(icon, color: Theme.Accent);
-        ImGui.SameLine(0, Theme.Dp(14));
-        Widgets.Text(text, color: Theme.TextMuted);
-    }
+    private static void CenterNext(float width) =>
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0, (ImGui.GetContentRegionAvail().X - width) / 2));
 }

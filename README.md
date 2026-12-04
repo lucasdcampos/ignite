@@ -30,10 +30,12 @@ As simple as the official app (sign in, play), with real control over stream qua
   Windows is decoded in software, since D3D11VA cannot handle the PS5's H.264 slices
 - On Windows: optional smooth motion (30 fps streams shown at 60), sharpening and color
   saturation, computed on the GPU
+- Stream controls that show when the mouse moves: volume, the PS button, connection quality,
+  settings and fullscreen
 - DualSense haptics and adaptive triggers, other SDL gamepads, keyboard fallback
 - Console sharing: let a friend play your console through your computer over a VPN, and watch
   their stream
-- A log of each connection (Settings > Advanced > Copy the log) to attach to bug reports
+- A log of each connection (Settings > Advanced > Log) to attach to bug reports
 
 ## Download
 

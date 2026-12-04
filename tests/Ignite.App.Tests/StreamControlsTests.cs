@@ -1,3 +1,4 @@
+using Ignite.App.Audio;
 using Ignite.App.Input;
 using Ignite.App.Streaming;
 using Ignite.App.Ui;
@@ -31,6 +32,38 @@ public sealed class StreamControlsTests
         Assert.Equal(1, visibility.Opacity(60, pinned: true));
         Assert.Equal(1, visibility.Opacity(60 + OverlayVisibility.VisibleSeconds, pinned: false));
         Assert.Equal(0, visibility.Opacity(61 + OverlayVisibility.VisibleSeconds, pinned: false));
+    }
+
+    [Theory]
+    [InlineData(0, false, 0f)]
+    [InlineData(50, false, 0.25f)]
+    [InlineData(100, false, 1f)]
+    [InlineData(80, true, 0f)]
+    [InlineData(150, false, 1f)]
+    [InlineData(-5, false, 0f)]
+    public void VolumeFollowsLoudnessAndMuteSilences(int volume, bool muted, float gain) =>
+        Assert.Equal(gain, AudioOutput.Gain(volume, muted), 4);
+
+    [Theory]
+    [InlineData(4, 0.0, "Good")]
+    [InlineData(60, 0.5, "Fair")]
+    [InlineData(5, 3.0, "Fair")]
+    [InlineData(150, 0.0, "Poor")]
+    [InlineData(5, 12.0, "Poor")]
+    public void ConnectionQualityFollowsLatencyAndLoss(int rtt, double loss, string quality)
+    {
+        var statistics = new StreamStatistics(60, 15, 0, null, 1920, 1080, rtt, PacketLossPercent: loss);
+
+        Assert.Equal(Enum.Parse<ConnectionQuality>(quality), statistics.Quality);
+    }
+
+    [Fact]
+    public void ConnectionQualityUsesTheLossAloneWhenTheLatencyIsUnknown()
+    {
+        var watching = new StreamStatistics(60, 15, 0, null, 1920, 1080, RttMs: null);
+
+        Assert.Equal(ConnectionQuality.Unknown, watching.Quality);
+        Assert.Equal(ConnectionQuality.Fair, (watching with { PacketLossPercent = 5 }).Quality);
     }
 
     [Fact]

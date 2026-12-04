@@ -52,11 +52,12 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
     private IDisposable? _watch;
     private volatile VideoPipeline? _video;
     private OpusAudioDecoder? _audioDecoder;
-    private AudioOutput? _audio;
+    private volatile AudioOutput? _audio;
     private TaskCompletionSource<string?>? _passcodeRequest;
     private VideoCodecKind _codec;
     private bool _hardwareDecoding;
     private volatile bool _restRequested;
+    private volatile float _gain = 1;
 
     public StreamController(VideoPresenter presenter, HapticsOutput haptics, ILogger logger)
     {
@@ -68,6 +69,20 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
     public StreamState State { get; private set; }
 
     public string? Message { get; private set; }
+
+    /// <summary>The console being played or watched, for the connecting screen and the stream settings.</summary>
+    public string ConsoleName { get; private set; } = "";
+
+    /// <summary>The game audio's amplitude (<see cref="AudioOutput.Gain"/>); set by the render thread.</summary>
+    public float Volume
+    {
+        get => _gain;
+        set
+        {
+            _gain = value;
+            _audio?.SetGain(value);
+        }
+    }
 
     /// <summary>The settings this stream was started with.</summary>
     public AppSettings StartedWith { get; private set; } = new();
@@ -87,10 +102,10 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
     /// <summary>Gamepad feedback from the console, applied by the UI thread.</summary>
     public ConcurrentQueue<Action<Input.GamepadInput>> GamepadFeedback { get; } = new();
 
-    /// <param name="status">What the connecting screen says instead of "Connecting to ...", for example on a restart.</param>
+    /// <param name="status">What the connecting screen says instead of "Connecting...", for example on a restart.</param>
     public void Start(RpCryptTables tables, IPAddress address, StoredConsole console, AppSettings settings, bool dualSense, string? status = null)
     {
-        var options = Prepare(settings, dualSense, status ?? $"Connecting to {console.Nickname}...");
+        var options = Prepare(console.Nickname, settings, dualSense, status ?? "Connecting...");
         _logger.ConnectingLocally(console.Nickname, address, options);
         _ = Task.Run(() => ConnectAsync(
             token => ConnectRetry.WhileInUseAsync(
@@ -110,7 +125,7 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
     /// <summary>Connects to a console on another network through PSN (docs/architecture.md#internet-connection).</summary>
     public void StartOverInternet(InternetConnector connector, PsnConsole console, AppSettings settings, bool dualSense, string? status = null)
     {
-        var options = Prepare(settings, dualSense, status ?? $"Connecting to {console.Name} over the internet...");
+        var options = Prepare(console.Name, settings, dualSense, status ?? "Connecting over the internet...");
         _logger.Requested(options);
         _ = Task.Run(() => ConnectAsync(
             token => connector.ConnectAsync(console, options, this, RequestPasscodeAsync, step => Message = step, token),
@@ -118,8 +133,9 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
             spectatorHost: null));
     }
 
-    private StreamOptions Prepare(AppSettings settings, bool dualSense, string message)
+    private StreamOptions Prepare(string consoleName, AppSettings settings, bool dualSense, string message)
     {
+        ConsoleName = consoleName;
         State = StreamState.Connecting;
         Message = message;
         StartedWith = settings;
@@ -133,8 +149,9 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
     {
         _logger.Watching(session.Client);
         Watching = true;
+        ConsoleName = consoleName;
         State = StreamState.Connecting;
-        Message = $"Waiting for the picture from {consoleName}...";
+        Message = "Waiting for your friend's picture...";
         StartedWith = settings;
         _codec = session.Codec == VideoCodec.H264 ? VideoCodecKind.H264 : VideoCodecKind.Hevc;
         _hardwareDecoding = settings.HardwareDecoding && VideoDecoder.SupportsHardware(_codec);
@@ -211,7 +228,7 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
         var channels = audio.Channels is >= 1 and <= 8 ? audio.Channels : 2;
         var sampleRate = audio.SampleRate > 0 ? audio.SampleRate : 48000;
         _audioDecoder = new OpusAudioDecoder(sampleRate, channels);
-        _audio = new AudioOutput(sampleRate, channels);
+        _audio = new AudioOutput(sampleRate, channels, _gain);
         _video = new VideoPipeline(_presenter, _codec, _hardwareDecoding);
     }
 

@@ -99,65 +99,99 @@ Dependency direction: `App -> (Core, Media)`, `Core -> (Protocol, Psn, Relay)`, 
 ## User interface
 
 The UI targets people who just want to play, so every page has one obvious action and
-technical options stay behind "Customize" and "Advanced".
+technical options stay behind "Custom" and the Advanced settings. Text is short, and what only
+helps when something goes wrong (addresses, decoder names, packet counts) stays out of the way.
 
-- `Ui/Shell` draws the window chrome (background, top bar) and switches between pages:
-  - **Setup** (first run): welcome, sign in, pair (optional), quality, done. It is shown until
-    `settings.json` records `SetupCompleted`; installations that are signed in and have a
-    paired console or a refresh token skip it. "I'll do this later" skips the whole setup.
-    Settings > Advanced can run it again.
-  - **Home**: one card per console ([one list of consoles](#one-list-of-consoles)) with a
-    single main button: *Play* when the console is ready, *Turn on and play* for a paired
-    console in rest mode (`WakeAndPlay` sends wake-up packets every 10 s and launches as soon
-    as discovery reports the console ready, giving up after 60 s), *Play* through PSN for any
-    other console PSN lists, or a disabled button when it cannot be played. The card's menu
+- `Ui/Shell` draws the window chrome and switches between pages. The top bar has the logo and,
+  on the right, the account (a "Sign in" button, or an icon once signed in, both opening the
+  Account settings) and the settings button.
+  - **Setup** (first run) has three steps (`SetupFlow`). The welcome has one main button, "Sign
+    in with PlayStation", which opens PlayStation's sign-in page in the browser. The next step
+    explains how to finish there and moves on by itself as soon as the account is signed in.
+    The last one says which consoles PSN lists for the account ("Found PS5-838 on your
+    PlayStation account.") and starts playing. Pairing and the quality are not part of the
+    setup: PSN lists the consoles of the account, pairing only makes connections at home faster
+    ([one list of consoles](#one-list-of-consoles)) and the default quality suits most networks,
+    so both stay on the home screen and in Settings. The setup is shown until `settings.json`
+    records `SetupCompleted`; installations that are signed in and have a paired console or a
+    refresh token skip it. "Set up later" skips it; Settings > Advanced can run it again.
+  - **Home**: the title with "Pair a console", then one card per console with a single main
+    button: *Play* when the console is ready, *Turn on and play* for a paired console in rest
+    mode (`WakeAndPlay` sends wake-up packets every 10 s and launches as soon as discovery
+    reports the console ready, giving up after 60 s), *Play* through PSN for any other console
+    PSN lists, or a disabled button when it cannot be played. The top of a card is a dark panel
+    with the controller glyph in a soft glow of the status color (green ready, amber in rest
+    mode, white over the internet, grey not found), drawn as many faint discs. The card's menu
     shares a paired console with a friend, stops sharing it or forgets it, and offers pairing
-    for an unpaired console seen on the network. Banners report start-up problems, why the
-    last stream ended, unpaired consoles found on the network that PSN does not list, a PSN
-    sign-in that must be renewed or a failed PSN list, and, while a console is shared, the
-    addresses to give the friend and how many computers are connected. `HomeScreen.Update`
-    runs on every launcher page, so turning a console on goes on while Settings is open.
+    for an unpaired console seen on the network. Quiet notices (an icon in the status color,
+    the message and one action or a close button) report start-up problems, why the last
+    stream ended, unpaired consoles found on the network that PSN does not list, a PSN sign-in
+    that must be renewed or a failed PSN list, updates, and, while a console is shared, the
+    addresses to give the friend and how many computers are connected. Without consoles the
+    page offers to sign in and to pair one. `HomeScreen.Update` runs on every launcher page, so
+    turning a console on goes on while Settings is open.
   - **Pair**: sign in when needed, pick a discovered console, type the PIN. "Can't find your
     console?" searches a typed address and says what happened: still looking, found, already
     paired, or nothing answered within 6 s (with hints about the address, the VPN and sharing).
-  - **Settings**: quality presets (Performance 720p/H.264/10 Mbps, Balanced 1080p/HEVC/15 Mbps,
-    Quality 1080p/HEVC/30 Mbps, all 60 fps) with custom values (360p to 1080p, since the console
-    rejects higher resolutions), display toggles (fullscreen, VSync, hardware decoding and, on
-    Windows, smooth motion, sharpness and color saturation), account, consoles, keyboard controls and
-    advanced options. Settings saved by versions that offered 1440p/2160p load as 1080p.
-    Disconnects caused by rejected video settings and "in use" errors are explained in plain
-    words (`StreamEndMessages`).
-- `Ui/StreamOverlay` draws over the video: the connecting screen, the stream controls, the
-  stream settings and the console passcode prompt.
-  - `StreamToolbar` places three round buttons on a black bar at 50 % opacity that spans the
-    window's bottom edge (drawn over the video, under every window): settings in the
-    bottom-left corner, the PS button (white, with a grey "PS"; hidden while watching) in the
-    middle and fullscreen in the bottom-right corner. The corner buttons are translucent dark
-    circles, so they stay readable over any picture. The buttons appear when the stream starts
-    and whenever the mouse moves, and fade out 3 s after the mouse rests (`OverlayVisibility`);
-    the mouse cursor hides with them. They never take keyboard or gamepad focus, so clicking
-    them leaves the controller with the game. The bar fades with the buttons. The settings
-    panel opens above the bar, over the settings button.
+  - **Settings** shows one section at a time, picked from a list on the left, as rows with the
+    label and a short description on the left and the control on the right:
+    - Stream: the quality presets as a list (Performance 720p/H.264/10 Mbps, Balanced
+      1080p/HEVC/15 Mbps, Quality 1080p/HEVC/30 Mbps, all 60 fps) and Custom, which shows
+      resolution (360p to 1080p, since the console rejects higher resolutions), frame rate,
+      video format and bitrate; hardware decoding.
+    - Display: fullscreen while playing, VSync and, on Windows, smooth motion, sharpness and
+      color saturation.
+    - Account (PSN sign-in and sign-out), Consoles (paired consoles, forget, pair), Controls
+      (the shortcuts and the keyboard layout drawn as keycaps), Advanced (highest reported
+      packet loss, FFmpeg folder, the log, the data folder, running the setup again) and About
+      (version, not affiliated with Sony).
+
+    Settings saved by versions that offered 1440p/2160p load as 1080p. Disconnects caused by
+    rejected video settings and "in use" errors are explained in plain words
+    (`StreamEndMessages`).
+- `Ui/StreamOverlay` draws over the video: the connecting screen (the console's name, the step
+  under way and Cancel), the stream controls, the stream settings and the console passcode
+  prompt.
+  - `StreamToolbar` is a dark pill floating at the bottom center of the window, or of the space
+    left of the stream settings while they are open. From left to right: mute and a volume
+    slider, the PS button (white, with "PS"; hidden while watching), the connection, settings,
+    fullscreen and disconnect. The connection shows three bars in the color of
+    `StreamStatistics.Quality` (good: latency up to 40 ms and less than 2 % loss over the last
+    second; fair: up to 100 ms and less than 10 %; poor otherwise; only the loss while watching)
+    and the latency, or the frame rate when the latency is unknown; its tooltip sums up the
+    stream and a click opens the Details tab. Disconnect asks whether to put the PS5 in rest
+    mode too (the ctrl channel's rest mode message, [ctrl](protocol/06-ctrl.md), sent before
+    the session closes); a watched stream stops at once. The toolbar appears when the stream
+    starts and whenever the mouse moves, and fades out 3 s after the mouse rests
+    (`OverlayVisibility`); it stays while the mouse is on it, a control is held, its menu or the
+    stream settings are open. The mouse cursor hides with it. Its window never takes keyboard
+    or gamepad focus, so clicking it leaves the controller with the game, and its tooltips sit
+    above the bar instead of under the mouse.
+  - Volume: the slider sets the game audio from 0 to 100 (dragging, or the mouse wheel in steps
+    of 5, with the value shown above it while it changes) and the speaker button mutes; unmuting
+    at 0 goes back to 50. `AudioOutput` scales the PCM with `SDL_SetAudioStreamGain`, using the
+    square of the volume, because loudness follows the square of the amplitude more closely
+    than the amplitude itself (half way sounds about half as loud). The haptics output is not
+    affected. `AppSettings.Volume` and `Muted` are saved when a change ends (slider released,
+    wheel turned, mute toggled) and apply to every stream.
   - `StreamPanel` (settings button or F1, closed with F1, Escape or its close button) is a
-    single 480 dp column: the title with a one-line summary of the stream (picture size, frame
-    rate and frames shown, bandwidth, latency), three tabs, and Disconnect at the bottom, which
-    offers to disconnect or to disconnect and put the PS5 in rest mode (the ctrl channel's
-    rest mode message, [ctrl](protocol/06-ctrl.md), sent before the session closes). The
-    tabs are Picture (VSync, smooth motion, sharpness, color saturation; these apply at once),
-    Quality (hidden while watching a friend's stream) and Details (picture size and frame
-    rate, bandwidth, latency, decoder, smooth motion, packet loss over the last second, frames
-    recovered with FEC, frames lost, requested quality).
-    When the window is too short, only the tab's content scrolls, so the title, the tabs and
-    the buttons stay in view. Resolution, frame rate, video format, bitrate and hardware
+    380 dp sheet along the right edge, the window's height less 12 dp margins, that slides and
+    fades in over 180 ms. It shows the console's name and the connection's quality, four
+    figures (resolution, frame rate, bitrate, latency), and three tabs as a segmented control:
+    Picture (VSync, smooth motion, sharpness, color saturation; these apply at once), Quality
+    (the presets, Custom and hardware decoding; hidden while watching a friend's stream) and
+    Details (picture size, frame rate and frames shown, bandwidth, latency, packet loss over
+    the last second, decoder, smooth motion, frames recovered with FEC, frames lost, requested
+    quality). Only the tab scrolls, so the header, the tabs and the buttons stay in view.
+    Disconnect sits at the bottom. Resolution, frame rate, video format, bitrate and hardware
     decoding are fixed for a session
     ([changing the quality](protocol/09-stream-connection.md#changing-the-quality)), so
-    "Apply and restart", next to Disconnect on the Quality tab, saves them and starts a new
-    session to the same console. The console
-    reports "in use" for a few seconds after a session ends, so every stream start retries
-    the session request once per second for up to 20 s (`ConnectRetry`); a restart takes
-    about 10 s. `QualityEditor` and `PictureEditor` (VSync, smooth motion, sharpness, saturation) draw the same controls here and in
-    Settings. Rows of choices (`Widgets.Segmented`) use little padding, so four labels like
-    "Medium" fit in the panel's width.
+    "Restart to apply", next to Disconnect on the Quality tab, saves them and starts a new
+    session to the same console. The console reports "in use" for a few seconds after a
+    session ends, so every stream start retries the session request once per second for up to
+    20 s (`ConnectRetry`); a restart takes about 10 s. `QualityPicker`, `QualityEditor` and
+    `PictureEditor` draw the same controls here and in Settings; the narrow sheet puts each row
+    of choices under its label.
 - Every way a stream ends leads back to the launcher: closing the window while connecting or
   streaming ends the stream instead of quitting (SDL's quit-on-last-window-close is turned
   off; closing the window from the launcher quits), and a stream that ends by itself (console
@@ -169,21 +203,25 @@ technical options stay behind "Customize" and "Advanced".
 - While the console reports that it cannot display the picture (the ctrl
   [display state](protocol/06-ctrl.md#display-state) messages), a notice at the top of the stream says that the PS5 hides this
   screen, since the picture is then the console's blocked screen. Its width is set before it is
-  drawn (the text's width, at most 640 dp and the window minus 16 dp margins) and only its height
-  follows the text, which wraps between words beside the icon; an auto-sized window would
-  shrink to one character per line. It stays above the toolbar in a portrait window too.
-- `Ui/Widgets` builds the controls (buttons, cards, toggles, option cards, steps, banners) on
-  top of Dear ImGui items, so keyboard and gamepad navigation keep working; custom-drawn items
-  draw their own focus ring. Escape or the gamepad's Circle button goes back from secondary
-  pages.
+  drawn (the text's width, at most 640 dp and the window minus 16 dp margins, rounded to an even
+  number of pixels so it centers on a whole pixel) and only its height follows the text, which
+  wraps between words beside the icon; an auto-sized window would shrink to one character per
+  line. It stays above the toolbar in a portrait window too.
+- `Ui/Widgets` builds the controls (buttons, rows, toggles, segmented controls, radio rows,
+  sliders, notices, menus, keycaps) on top of Dear ImGui items, so keyboard and gamepad
+  navigation keep working; custom-drawn items draw their own focus ring. Sliders run a Dear
+  ImGui slider with its drawing hidden, for its mouse, keyboard and gamepad handling, and draw
+  a thin track and a round knob where its grab is. Escape or the gamepad's Circle button goes
+  back from secondary pages.
 - `Ui/Theme` holds colors, the type scale and the ImGui style. The look is minimal and
   monochrome: near-black backgrounds, neutral grey surfaces with 1 px borders, and white as
   the accent for primary buttons, selected options and switches (with dark text and marks on
-  top). Color is used only for status (ready, resting, warnings, errors). Sizes are in design units
-  scaled by the window's content scale (`SdlHost.ContentScale`: display scale divided by pixel
-  density) and updated when the window moves to a display with another scale. Text uses Inter
-  with Lucide icons merged into each weight; Inter's own private-use glyphs are excluded so they
-  do not hide the icons. Dear ImGui 1.92 rasterizes glyphs on demand at any size.
+  top). Color is used only for status (ready, resting, warnings, errors). What floats over the
+  video uses a near-black at 90 % opacity, readable over a white picture. Sizes are in design
+  units scaled by the window's content scale (`SdlHost.ContentScale`: display scale divided by
+  pixel density) and updated when the window moves to a display with another scale. Text uses
+  Inter with Lucide icons merged into each weight; Inter's own private-use glyphs are excluded
+  so they do not hide the icons. Dear ImGui 1.92 rasterizes glyphs on demand at any size.
 - Icons: `assets/logo.png` is the source artwork. `src/Ignite.App/Assets/Icons` holds a square,
   rounded crop of it (tighter at 16-32 px so the mark stays legible): `ignite.ico` is the
   executable icon on Windows (`ApplicationIcon`), and the embedded `ignite-*.png` images become the
@@ -444,8 +482,8 @@ its own.
   Watch button while such a session exists. `StreamController.Watch` attaches to the session
   instead of connecting: the decoder follows the codec from the offer, input, gamepad feedback
   and haptics are left out, and the connecting screen stays until the first frame arrives.
-  The toolbar has no PS button and the stream settings show status and display only, with
-  "Stop watching". The view ends with the friend's stream. The player's stream settings say
+  The toolbar has no PS button, its disconnect button stops watching at once, and the stream
+  settings show the Picture and Details tabs only, with "Stop watching". The view ends with the friend's stream. The player's stream settings say
   when the sharing computer is watching.
 - Both computers need an Ignite with this feature: an older client never offers the key, so
   Watch never appears.
@@ -560,8 +598,8 @@ so Ignite keeps a log that can be attached to a bug report.
   types (debug), stream info, how the stream ended, failures with their exception, and
   unhandled exceptions (`AppDomain.UnhandledException`, `TaskScheduler.UnobservedTaskException`).
 - Never logged: tokens, keys, PINs, passcodes or the account id.
-- Settings > Advanced has "Copy the log" (the last 256 KB to the clipboard) and "Open the log
-  folder".
+- Settings > Advanced copies the log (the last 256 KB to the clipboard) and opens the data
+  folder that holds it.
 
 ## Configuration and storage
 
@@ -570,7 +608,8 @@ Per-user application data directory (`%APPDATA%/Ignite` on Windows,
 environment variable (handy to try the first-run setup without touching real data). JSON files:
 
 - `settings.json`: stream quality (one of the Performance / Balanced / Quality presets or
-  custom values), display options, whether the first-run setup was completed, and the window's
+  custom values), display options, the volume and whether it is muted, whether the first-run
+  setup was completed, and the window's
   position and size when Ignite last closed (ignored when no display shows its top edge, for
   example after a monitor was unplugged).
 - `consoles.json`: registered consoles (nickname, MAC, host id, regist key, RP key).

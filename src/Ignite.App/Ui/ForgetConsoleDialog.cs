@@ -30,22 +30,26 @@ internal sealed class ForgetConsoleDialog
             _open = false;
         }
 
-        if (!Widgets.BeginDialog(Id, 460))
+        if (!Widgets.BeginDialog(Id, 420))
             return;
 
         Widgets.Heading($"Forget {_name}?");
-        Widgets.Muted("To play on it again you will need to pair it again with a code from the console.");
-        Widgets.Space(8);
-        if (Widgets.Button($"{Icons.Trash}  Forget", ButtonKind.Danger))
+        Widgets.Space(2);
+        Widgets.Muted("To play on it again you will need to pair it again with a code from the console.", Theme.SmallSize);
+        Widgets.Space(18);
+        const string cancel = "Cancel";
+        var forget = $"{Icons.Trash}  Forget";
+        Widgets.AlignRight(Widgets.ButtonWidth(cancel) + Widgets.ButtonWidth(forget) + Theme.Dp(8));
+        if (Widgets.Button(cancel, ButtonKind.Ghost))
+            ImGui.CloseCurrentPopup();
+        ImGui.SameLine(0, Theme.Dp(8));
+        if (Widgets.Button(forget, ButtonKind.Danger))
         {
             if (_hostId is not null)
                 _services.Consoles.Remove(_hostId);
             ImGui.CloseCurrentPopup();
         }
 
-        ImGui.SameLine();
-        if (Widgets.Button("Cancel", ButtonKind.Ghost))
-            ImGui.CloseCurrentPopup();
         ImGui.EndPopup();
     }
 }

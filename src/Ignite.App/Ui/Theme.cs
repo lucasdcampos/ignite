@@ -8,36 +8,39 @@ namespace Ignite.App.Ui;
 /// <summary>Colors, type scale and Dear ImGui style of the launcher.</summary>
 internal static class Theme
 {
-    public const float BodySize = 17;
-    public const float SmallSize = 15;
-    public const float HeadingSize = 21;
-    public const float TitleSize = 32;
-    public const float HeroSize = 64;
+    public const float BodySize = 16;
+    public const float SmallSize = 14;
+    public const float CaptionSize = 13;
+    public const float HeadingSize = 20;
+    public const float TitleSize = 28;
 
     // Monochrome: neutral greys, with white as the accent for primary actions and selections.
     // Color is kept for status (ready, resting, errors).
-    public static readonly Vector4 Background = Rgb(0x09090B);
-    public static readonly Vector4 BackgroundGlow = Rgb(0x111113);
-    public static readonly Vector4 Surface = Rgb(0x131316);
-    public static readonly Vector4 SurfaceHover = Rgb(0x1A1A1E);
-    public static readonly Vector4 SurfaceRaised = Rgb(0x202024);
-    public static readonly Vector4 SurfaceRaisedHover = Rgb(0x2A2A2F);
-    public static readonly Vector4 SurfaceRaisedActive = Rgb(0x333338);
-    public static readonly Vector4 Border = Rgb(0x27272A);
-    public static readonly Vector4 Text = Rgb(0xFAFAFA);
+    public static readonly Vector4 Background = Rgb(0x0A0A0B);
+    public static readonly Vector4 BackgroundGlow = Rgb(0x121215);
+    public static readonly Vector4 Surface = Rgb(0x131315);
+    public static readonly Vector4 SurfaceHover = Rgb(0x18181B);
+    public static readonly Vector4 SurfaceRaised = Rgb(0x1E1E22);
+    public static readonly Vector4 SurfaceRaisedHover = Rgb(0x27272C);
+    public static readonly Vector4 SurfaceRaisedActive = Rgb(0x303036);
+    public static readonly Vector4 Border = Rgb(0x222226);
+    public static readonly Vector4 BorderStrong = Rgb(0x34343A);
+    public static readonly Vector4 Text = Rgb(0xF4F4F5);
     public static readonly Vector4 TextMuted = Rgb(0xA1A1AA);
-    public static readonly Vector4 TextFaint = Rgb(0x71717A);
+    public static readonly Vector4 TextFaint = Rgb(0x6B6B74);
     public static readonly Vector4 Accent = Rgb(0xF4F4F5);
     public static readonly Vector4 AccentHover = Rgb(0xFFFFFF);
     public static readonly Vector4 AccentActive = Rgb(0xD4D4D8);
-    public static readonly Vector4 AccentSoft = Rgb(0xFFFFFF, 0.08f);
 
     /// <summary>Text and marks drawn on top of <see cref="Accent"/>.</summary>
-    public static readonly Vector4 OnAccent = Rgb(0x09090B);
+    public static readonly Vector4 OnAccent = Rgb(0x0A0A0B);
     public static readonly Vector4 Success = Rgb(0x4ADE80);
     public static readonly Vector4 Warning = Rgb(0xFBBF24);
     public static readonly Vector4 Danger = Rgb(0xF87171);
     public static readonly Vector4 Shade = Rgb(0x000000, 0.6f);
+
+    /// <summary>Background of what floats over the video: dark enough to read over a white picture.</summary>
+    public static readonly Vector4 Overlay = Rgb(0x111113, 0.9f);
 
     /// <summary>Zero-terminated range list; the atlas keeps the pointer, so it is never freed.</summary>
     private static readonly unsafe uint* PrivateUseArea = CreateRanges(0xE000, 0xF8FF);
@@ -78,16 +81,17 @@ internal static class Theme
         style.PopupBorderSize = 1;
         style.FrameBorderSize = 0;
         style.WindowRounding = 16;
-        style.ChildRounding = 16;
+        style.ChildRounding = 14;
         style.PopupRounding = 12;
         style.FrameRounding = 10;
         style.GrabRounding = 10;
         style.ScrollbarRounding = 10;
         style.FramePadding = new Vector2(14, 10);
-        style.ItemSpacing = new Vector2(12, 12);
+        style.ItemSpacing = new Vector2(12, 10);
         style.ItemInnerSpacing = new Vector2(10, 8);
-        style.ScrollbarSize = 12;
-        style.GrabMinSize = 18;
+        style.SelectableTextAlign = new Vector2(0, 0.5f);
+        style.ScrollbarSize = 10;
+        style.GrabMinSize = 16;
         style.DisabledAlpha = 0.45f;
         style.ScaleAllSizes(scale);
         style.FontScaleDpi = scale;
@@ -100,9 +104,9 @@ internal static class Theme
         colors[(int)ImGuiCol.PopupBg] = SurfaceRaised;
         colors[(int)ImGuiCol.ModalWindowDimBg] = Shade;
         colors[(int)ImGuiCol.Border] = Border;
-        colors[(int)ImGuiCol.FrameBg] = Rgb(0x0E0E10);
-        colors[(int)ImGuiCol.FrameBgHovered] = Rgb(0x141417);
-        colors[(int)ImGuiCol.FrameBgActive] = Rgb(0x18181B);
+        colors[(int)ImGuiCol.FrameBg] = SurfaceRaised;
+        colors[(int)ImGuiCol.FrameBgHovered] = SurfaceRaisedHover;
+        colors[(int)ImGuiCol.FrameBgActive] = SurfaceRaisedHover;
         colors[(int)ImGuiCol.Button] = SurfaceRaised;
         colors[(int)ImGuiCol.ButtonHovered] = SurfaceRaisedHover;
         colors[(int)ImGuiCol.ButtonActive] = SurfaceRaisedActive;
@@ -113,7 +117,7 @@ internal static class Theme
         colors[(int)ImGuiCol.SliderGrab] = Accent;
         colors[(int)ImGuiCol.SliderGrabActive] = AccentHover;
         colors[(int)ImGuiCol.ScrollbarBg] = Rgb(0x000000, 0);
-        colors[(int)ImGuiCol.ScrollbarGrab] = Border;
+        colors[(int)ImGuiCol.ScrollbarGrab] = SurfaceRaisedHover;
         colors[(int)ImGuiCol.ScrollbarGrabHovered] = SurfaceRaisedActive;
         colors[(int)ImGuiCol.ScrollbarGrabActive] = Rgb(0x3F3F46);
         colors[(int)ImGuiCol.Separator] = Border;

@@ -8,6 +8,7 @@ namespace Ignite.App.Ui;
 /// </summary>
 internal static class PictureEditor
 {
+    private const float ChoiceWidth = 300;
     private static readonly string[] SharpnessNames = ["Off", "Low", "Medium", "High"];
     private static readonly string[] SaturationNames = ["Normal", "+15%", "+30%", "+50%"];
     private static readonly int[] SaturationValues = [100, 115, 130, 150];
@@ -15,34 +16,29 @@ internal static class PictureEditor
     /// <summary>The GPU filters need the Direct3D 11 renderer (docs/architecture.md#smooth-motion).</summary>
     public static bool FiltersAvailable => OperatingSystem.IsWindows();
 
-    /// <summary>Draws the controls; returns the changed settings, or null when nothing changed.</summary>
-    /// <param name="descriptions">Shows a line under the segmented controls.</param>
-    public static AppSettings? Draw(AppSettings settings, bool descriptions)
+    /// <summary>Draws the controls as rows split by dividers; returns the changed settings, or null when nothing changed.</summary>
+    /// <param name="compact">Puts each row of choices under its label and leaves out most descriptions, for the narrow stream settings.</param>
+    public static AppSettings? Draw(AppSettings settings, bool compact)
     {
         var vsync = settings.VSync;
-        var changed = Widgets.Toggle("VSync", "Avoids tearing. Turn it off for the lowest possible delay.", ref vsync);
+        var changed = Widgets.Toggle("VSync", compact ? null : "Avoids tearing. Turn it off for the lowest possible delay.", ref vsync);
         if (!FiltersAvailable)
             return changed ? settings with { VSync = vsync } : null;
 
+        Widgets.Divider();
         var smoothMotion = settings.SmoothMotion;
         changed |= Widgets.Toggle(
-            "Smooth motion (experimental)",
-            "Shows a 30 fps stream at 60 fps: choose 30 fps in the quality. Adds about 20 ms of delay.",
+            "Smooth motion",
+            compact ? "Shows 30 fps streams at 60 fps." : "Experimental. Shows a 30 fps stream at 60 fps: choose 30 fps in the quality. Adds about 20 ms of delay.",
             ref smoothMotion);
 
-        Widgets.Space(4);
+        Widgets.Divider();
         var sharpness = (int)settings.Sharpness;
-        Widgets.Label("Sharpness");
-        changed |= Widgets.Segmented("sharpness", SharpnessNames, ref sharpness);
-        if (descriptions)
-            Widgets.Text("Makes the picture crisper. Adds no noticeable delay.", Theme.SmallSize, Theme.TextFaint);
+        changed |= Choice("Sharpness", "Makes the picture crisper.", SharpnessNames, ref sharpness, compact);
 
-        Widgets.Space(4);
-        var saturation = Array.IndexOf(SaturationValues, settings.SaturationPercent);
-        Widgets.Label("Color saturation");
-        changed |= Widgets.Segmented("saturation", SaturationNames, ref saturation);
-        if (descriptions)
-            Widgets.Text("Makes colors more vivid.", Theme.SmallSize, Theme.TextFaint);
+        Widgets.Divider();
+        var saturation = Math.Max(0, Array.IndexOf(SaturationValues, settings.SaturationPercent));
+        changed |= Choice("Color saturation", "Makes colors more vivid.", SaturationNames, ref saturation, compact);
 
         return changed
             ? settings with
@@ -50,8 +46,23 @@ internal static class PictureEditor
                 VSync = vsync,
                 SmoothMotion = smoothMotion,
                 Sharpness = (Sharpness)sharpness,
-                SaturationPercent = SaturationValues[Math.Max(0, saturation)],
+                SaturationPercent = SaturationValues[saturation],
             }
             : null;
+    }
+
+    private static bool Choice(string label, string description, string[] names, ref int index, bool compact)
+    {
+        if (compact)
+        {
+            Widgets.Text(label, bold: true);
+            return Widgets.Segmented(label, names, ref index);
+        }
+
+        var width = Theme.Dp(ChoiceWidth);
+        var chosen = index;
+        var changed = Widgets.Row(label, description, width, Widgets.SegmentedHeight, () => Widgets.Segmented(label, names, ref chosen, width));
+        index = chosen;
+        return changed;
     }
 }

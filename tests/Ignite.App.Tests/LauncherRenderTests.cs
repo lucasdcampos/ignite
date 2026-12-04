@@ -104,14 +104,25 @@ public sealed unsafe class LauncherRenderTests : IDisposable
         var forget = new ForgetConsoleDialog(_services);
         var settings = new SettingsScreen(_services, signIn, forget);
         var pair = new PairScreen(_services, signIn, pairing);
-        var setup = new SetupScreen(_services, signIn, pairing);
+        var setup = new SetupScreen(_services, signIn);
+        var custom = false;
 
-        Render(() => InWindow(settings.Draw));
+        foreach (var section in Enum.GetValues<SettingsSection>())
+        {
+            settings.Section = section;
+            Assert.True(Render(() => InWindow(settings.Draw)) > 0, section.ToString());
+        }
+
         Render(() => InWindow(pair.Draw));
         Render(() => InWindow(setup.Draw));
-        Render(() => InWindow(() => QualityPicker.Draw(_services.Settings.Current.Quality)));
+        Render(() => InWindow(() => QualityPicker.Draw(_services.Settings.Current.Quality, ref custom)));
+        Assert.False(custom);
+        Render(() => InWindow(() => QualityPicker.Draw(_services.Settings.Current.Quality with { Fps = 30 }, ref custom)));
+        Assert.True(custom);
         _services.Account.Save(PsnAccountId.FromUserId(1));
-        Render(() => InWindow(signIn.Draw));
+        settings.Section = SettingsSection.Account;
+        Render(() => InWindow(settings.Draw));
+        Render(() => InWindow(setup.Draw));
         forget.Request("PS5", "Living Room");
         Render(() => InWindow(forget.Draw));
     }
@@ -120,40 +131,96 @@ public sealed unsafe class LauncherRenderTests : IDisposable
     public void StreamControlsAndSettingsDraw()
     {
         var panel = new StreamPanel(_services.Settings);
+        var toolbar = new StreamToolbar();
         var running = _services.Settings.Current;
         var statistics = new StreamStatistics(29.9, 14.2, 3, "d3d11va (zero-copy)", 1920, 1080, 4, SmoothMotionState.Active, 59.8);
-        var bottom = new Vector2(640, 720);
+        var playing = new ToolbarState(Fullscreen: false, Playing: true, SettingsOpen: false, statistics, 0, 1280);
 
-        Render(() => StreamToolbar.Draw(fullscreen: false, playing: true, opacity: 1, out _));
-        Render(() => StreamToolbar.Draw(fullscreen: true, playing: false, opacity: 0.5f, out _));
+        Assert.True(Render(() => toolbar.Draw(playing, 1)) > 0);
+        Assert.True(Render(() => toolbar.Draw(playing with { Fullscreen = true, Playing = false, Statistics = null }, 0.5f)) > 0);
         panel.Open(running);
-        Render(() => panel.Draw(null, running, bottom));
-        var drawn = Render(() => panel.Draw(statistics, running with { Quality = running.Quality with { BitrateKbps = 40000 } }, bottom));
+        Render(() => panel.Draw(null, running, "Living Room"));
+        var drawn = Render(() => panel.Draw(statistics, running with { Quality = running.Quality with { BitrateKbps = 40000 } }, "Living Room"));
 
-        foreach (var tab in new[] { "Quality", "Details" })
+        foreach (var tab in new[] { StreamPanel.QualityTab, StreamPanel.DetailsTab })
         {
             panel.Tab = tab;
-            Assert.True(Render(() => panel.Draw(statistics, running, bottom)) > 0);
-            Assert.True(Render(() => panel.Draw(null, running, bottom, watching: true)) > 0);
+            Assert.True(Render(() => panel.Draw(statistics, running, "Living Room")) > 0);
+            Assert.True(Render(() => panel.Draw(null, running, "Living Room", watching: true)) > 0);
         }
 
-        panel.Tab = "Picture";
-        var playing = Render(() => panel.Draw(statistics, running, bottom));
-        var watched = Render(() => panel.Draw(statistics, running, bottom, watched: true));
-        var watching = Render(() => panel.Draw(statistics with { RttMs = null }, running, bottom, watching: true));
+        panel.Tab = StreamPanel.PictureTab;
+        var alone = Render(() => panel.Draw(statistics, running, "Living Room"));
+        var watched = Render(() => panel.Draw(statistics, running, "Living Room", watched: true));
+        var watching = Render(() => panel.Draw(statistics with { RttMs = null }, running, "Living Room", watching: true));
         var together = Render(() =>
         {
-            panel.Draw(statistics, running, bottom);
-            StreamToolbar.Draw(fullscreen: false, playing: true, opacity: 1, out _);
+            panel.Draw(statistics, running, "Living Room");
+            toolbar.Draw(playing with { SettingsOpen = true, Right = StreamPanel.Left }, 1);
         });
 
         Assert.True(drawn > 0);
-        Assert.True(watched > playing);
-        Assert.True(watching is > 0 && watching < playing);
-        Assert.True(together > playing);
+        Assert.True(watched > alone);
+        Assert.True(watching > 0);
+        Assert.True(together > alone);
         Assert.True(panel.Visible);
         panel.Close();
-        Assert.Equal(0, Render(() => panel.Draw(statistics, running, bottom)));
+        Assert.Equal(0, Render(() => panel.Draw(statistics, running, "Living Room")));
+    }
+
+    [Fact]
+    public void ToolbarVolumeFollowsTheSliderTheWheelAndTheMuteButton()
+    {
+        var toolbar = new StreamToolbar { Volume = 40 };
+        var state = new ToolbarState(Fullscreen: false, Playing: true, SettingsOpen: false, Statistics: null, 0, 1280);
+        Render(() => toolbar.Draw(state, 1));
+        var window = ImGuiP.FindWindowByName("stream-toolbar");
+        var middle = window.Pos.Y + (window.Size.Y / 2);
+        // The mute button comes first, after the bar's padding; the slider follows it.
+        var mute = new Vector2(window.Pos.X + Theme.Dp(8 + 18), middle);
+        var sliderLeft = window.Pos.X + Theme.Dp(8 + 36 + 8);
+        var sliderRight = window.Pos.X + Theme.Dp(8 + 36 + 104 - 10);
+
+        Click(mute, () => toolbar.Draw(state, 1));
+        Assert.True(toolbar.Muted);
+        Assert.True(toolbar.VolumeCommitted);
+        Click(mute, () => toolbar.Draw(state, 1));
+        Assert.False(toolbar.Muted);
+        Assert.Equal(40, toolbar.Volume);
+
+        Click(new Vector2(sliderLeft + ((sliderRight - sliderLeft) * 0.75f), middle), () => toolbar.Draw(state, 1));
+        Assert.InRange(toolbar.Volume, 74, 76);
+        Assert.True(toolbar.VolumeCommitted);
+        Frame(() => toolbar.Draw(state, 1));
+        Assert.False(toolbar.VolumeCommitted);
+
+        var volume = toolbar.Volume;
+        ImGui.GetIO().AddMouseWheelEvent(0, -1);
+        Frame(() => toolbar.Draw(state, 1));
+        Assert.Equal(volume - 5, toolbar.Volume);
+        Assert.True(toolbar.VolumeCommitted);
+    }
+
+    [Fact]
+    public void ToolbarDisconnectsAWatchedStreamAtOnceAndAsksWhenPlaying()
+    {
+        var toolbar = new StreamToolbar();
+        var watching = new ToolbarState(Fullscreen: false, Playing: false, SettingsOpen: false, Statistics: null, 0, 1280);
+        var playing = watching with { Playing = true };
+        Render(() => toolbar.Draw(watching, 1));
+        var window = ImGuiP.FindWindowByName("stream-toolbar");
+        // Disconnect is the last button, before the bar's padding.
+        var disconnect = new Vector2(window.Pos.X + window.Size.X - Theme.Dp(8 + 18), window.Pos.Y + (window.Size.Y / 2));
+
+        Assert.Equal(ToolbarAction.Disconnect, Click(disconnect, () => toolbar.Draw(watching, 1)));
+
+        Render(() => toolbar.Draw(playing, 1));
+        window = ImGuiP.FindWindowByName("stream-toolbar");
+        disconnect = new Vector2(window.Pos.X + window.Size.X - Theme.Dp(8 + 18), window.Pos.Y + (window.Size.Y / 2));
+        Assert.Equal(ToolbarAction.None, Click(disconnect, () => toolbar.Draw(playing, 1)));
+        ImGui.GetIO().AddMousePosEvent(0, 0);
+        Frame(() => toolbar.Draw(playing, 1));
+        Assert.True(toolbar.Engaged, "The menu is open, so the toolbar stays.");
     }
 
     [Theory]
@@ -182,6 +249,27 @@ public sealed unsafe class LauncherRenderTests : IDisposable
         var quality = new Ignite.Core.Settings.StreamQuality(Ignite.Core.Settings.Resolution.P720, 30, Ignite.Protocol.Session.VideoCodec.HevcHdr, 25000);
 
         Assert.Equal("720p  ·  30 fps  ·  HEVC HDR  ·  25 Mbps", QualityEditor.Describe(quality));
+    }
+
+    /// <summary>Moves the mouse to <paramref name="at"/> and clicks; returns what the last frame drew returned.</summary>
+    private static T Click<T>(Vector2 at, Func<T> draw)
+    {
+        var io = ImGui.GetIO();
+        io.AddMousePosEvent(at.X, at.Y);
+        Frame(() => draw());
+        io.AddMouseButtonEvent(0, true);
+        Frame(() => draw());
+        io.AddMouseButtonEvent(0, false);
+        var result = default(T)!;
+        Frame(() => result = draw());
+        return result;
+    }
+
+    private static void Frame(Action draw)
+    {
+        ImGui.NewFrame();
+        draw();
+        ImGui.Render();
     }
 
     private static void InWindow(Action draw)

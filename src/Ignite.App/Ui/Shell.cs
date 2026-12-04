@@ -18,6 +18,8 @@ internal enum Page
 /// <summary>The window chrome (background, top bar) and navigation between the launcher pages.</summary>
 internal sealed class Shell
 {
+    private const float TopBarHeight = 64;
+
     private readonly AppServices _services;
     private readonly SignInPanel _signIn;
     private readonly PairingPanel _pairing;
@@ -33,7 +35,7 @@ internal sealed class Shell
         _signIn = new SignInPanel(services);
         _pairing = new PairingPanel(services);
         var forget = new ForgetConsoleDialog(services);
-        _setup = new SetupScreen(services, _signIn, _pairing);
+        _setup = new SetupScreen(services, _signIn);
         _home = new HomeScreen(services, forget);
         _settings = new SettingsScreen(services, _signIn, forget);
         _pair = new PairScreen(services, _signIn, _pairing);
@@ -43,7 +45,7 @@ internal sealed class Shell
         _home.PairRequested += OpenPairing;
         _home.WatchRequested += (session, name) => WatchRequested?.Invoke(session, name);
         _home.InternetPlayRequested += console => InternetPlayRequested?.Invoke(console);
-        _home.SignInRequested += () => Page = Page.Settings;
+        _home.SignInRequested += () => OpenSettings(SettingsSection.Account);
         _settings.BackRequested += () => Page = Page.Home;
         _settings.PairRequested += OpenPairing;
         _settings.SetupRequested += () =>
@@ -126,37 +128,44 @@ internal sealed class Shell
             Page = Page.Home;
     }
 
+    private void OpenSettings(SettingsSection section)
+    {
+        _settings.Section = section;
+        Page = Page.Settings;
+    }
+
     private void DrawTopBar()
     {
-        var height = Theme.Dp(72);
-        var drawList = ImGui.GetWindowDrawList();
-        var origin = ImGui.GetWindowPos();
-        var width = ImGui.GetWindowWidth();
-        drawList.AddLine(origin + new Vector2(0, height), origin + new Vector2(width, height), Theme.U32(Theme.WithAlpha(Theme.Border, 0.6f)));
-
+        const float button = 36;
+        var height = Theme.Dp(TopBarHeight);
         var middle = height / 2;
-        ImGui.SetCursorPos(new Vector2(Theme.Dp(28), middle - Theme.Dp(18)));
-        Logo.Draw(36);
+        var margin = Theme.Dp(24);
+        ImGui.SetCursorPos(new Vector2(margin, middle - Theme.Dp(13)));
+        Logo.Draw(26);
         ImGui.SameLine(0, Theme.Dp(10));
-        ImGui.SetCursorPosY(middle - Theme.Dp(14));
-        Widgets.Text("Ignite", 22, bold: true);
-        ImGui.SameLine(0, Theme.Dp(8));
-        ImGui.SetCursorPosY(middle - Theme.Dp(7));
-        Widgets.Text(_services.Updater.CurrentVersion ?? "dev", Theme.SmallSize, Theme.TextFaint);
-        ImGui.SetItemTooltip(_services.Updater.CurrentVersion is null ? "Development build, updates are off" : "Installed version");
+        ImGui.SetCursorPosY(middle - Theme.Dp(11));
+        Widgets.Text("Ignite", 18, bold: true);
 
-        var settingsX = width - Theme.Dp(28 + 44);
-        var accountLabel = _services.Account.AccountId is null ? $"{Icons.User}  Sign in" : $"{Icons.CircleCheck}  Signed in";
-        var accountWidth = Widgets.ButtonWidth(accountLabel);
-        ImGui.SetCursorPos(new Vector2(settingsX - accountWidth - Theme.Dp(8), middle - Theme.Dp(22)));
-        if (Widgets.Button(accountLabel, ButtonKind.Ghost))
-            Page = Page.Settings;
-        ImGui.SetItemTooltip(_services.Account.AccountId is null ? "Sign in to PlayStation Network" : "PlayStation Network account");
-
-        ImGui.SetCursorPos(new Vector2(settingsX, middle - Theme.Dp(22)));
-        if (Widgets.IconButton(Icons.Settings, "settings", "Settings", 44))
+        var settingsX = ImGui.GetWindowWidth() - margin - Theme.Dp(button);
+        ImGui.SetCursorPos(new Vector2(settingsX, middle - Theme.Dp(button / 2)));
+        if (Widgets.IconButton(Icons.Settings, "settings", "Settings", button, active: Page == Page.Settings))
             Page = Page == Page.Settings ? Page.Home : Page.Settings;
-        ImGui.SetCursorPos(new Vector2(0, height + 1));
+
+        if (_services.Account.AccountId is null)
+        {
+            const string label = "Sign in";
+            ImGui.SetCursorPos(new Vector2(settingsX - Theme.Dp(10) - Widgets.ButtonWidth(label, small: true), middle - (Widgets.ButtonHeight(small: true) / 2)));
+            if (Widgets.Button(label, small: true))
+                OpenSettings(SettingsSection.Account);
+        }
+        else
+        {
+            ImGui.SetCursorPos(new Vector2(settingsX - Theme.Dp(button + 4), middle - Theme.Dp(button / 2)));
+            if (Widgets.IconButton(Icons.User, "account", "PlayStation Network account", button))
+                OpenSettings(SettingsSection.Account);
+        }
+
+        ImGui.SetCursorPos(new Vector2(0, height));
     }
 
     private static void DrawBackground(ImGuiViewportPtr viewport)

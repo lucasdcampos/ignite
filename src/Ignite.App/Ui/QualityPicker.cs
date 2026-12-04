@@ -1,36 +1,39 @@
-using Hexa.NET.ImGui;
 using Ignite.Core.Settings;
 
 namespace Ignite.App.Ui;
 
-/// <summary>The three quality presets as cards.</summary>
+/// <summary>The three quality presets and a custom choice, as a list of radio rows.</summary>
 internal static class QualityPicker
 {
-    private sealed record Option(QualityPreset Preset, string Icon, string Title, string Summary, string Detail, string? Badge = null);
+    private sealed record Option(QualityPreset Preset, string Title, string Detail);
 
     private static readonly Option[] Options =
     [
-        new(QualityPreset.Performance, Icons.Zap, "Performance", "720p  ·  60 fps  ·  10 Mbps", "Smoothest. Best on Wi-Fi or slower networks."),
-        new(QualityPreset.Balanced, Icons.Gauge, "Balanced", "1080p  ·  60 fps  ·  15 Mbps", "Sharp and smooth on most home networks.", "Recommended"),
-        new(QualityPreset.Quality, Icons.Gem, "Quality", "1080p  ·  60 fps  ·  30 Mbps", "Cleanest picture in fast scenes. Best with a wired connection."),
+        new(QualityPreset.Performance, "Performance", "720p  ·  60 fps  ·  10 Mbps. Smoothest on Wi-Fi."),
+        new(QualityPreset.Balanced, "Balanced", "1080p  ·  60 fps  ·  15 Mbps. Recommended."),
+        new(QualityPreset.Quality, "Quality", "1080p  ·  60 fps  ·  30 Mbps. Best on a wired network."),
     ];
 
-    /// <summary>Draws the presets; returns the one the user picked this frame.</summary>
-    public static QualityPreset? Draw(StreamQuality current)
+    /// <summary>Draws the choices; returns the preset the user picked this frame.</summary>
+    /// <param name="custom">The custom choice is selected; set when the user picks it or <paramref name="current"/> is no preset.</param>
+    public static QualityPreset? Draw(StreamQuality current, ref bool custom)
     {
-        var selected = QualityPresets.Match(current);
-        var spacing = Theme.Dp(14);
-        var width = (ImGui.GetContentRegionAvail().X - spacing * (Options.Length - 1)) / Options.Length;
+        var selected = custom ? null : QualityPresets.Match(current);
+        custom = selected is null;
         QualityPreset? picked = null;
-        for (var i = 0; i < Options.Length; i++)
+        foreach (var option in Options)
         {
-            var option = Options[i];
-            if (i > 0)
-                ImGui.SameLine(0, spacing);
-            if (Widgets.OptionCard(option.Title, option.Icon, option.Title, option.Summary, option.Detail, option.Preset == selected, new System.Numerics.Vector2(width, Theme.Dp(176)), option.Badge))
+            if (Widgets.RadioRow(option.Title, option.Title, option.Detail, option.Preset == selected))
+            {
                 picked = option.Preset;
+                custom = false;
+            }
+
+            Widgets.Divider();
         }
 
+        if (Widgets.RadioRow("custom", "Custom", "Pick the resolution, frame rate, video format and bitrate.", custom))
+            custom = true;
         return picked;
     }
 }

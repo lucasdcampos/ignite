@@ -24,7 +24,7 @@ public sealed class CoreTests : IDisposable
     public void Settings_RoundTrip()
     {
         var paths = new AppPaths(_directory);
-        var settings = new AppSettings { Quality = new StreamQuality(Resolution.P540, 30, VideoCodec.HevcHdr, 40000), VSync = false, Sharpness = Sharpness.Medium, SaturationPercent = 130 };
+        var settings = new AppSettings { Quality = new StreamQuality(Resolution.P540, 30, VideoCodec.HevcHdr, 40000), VSync = false, Sharpness = Sharpness.Medium, SaturationPercent = 130, Volume = 35, Muted = true };
 
         new SettingsStore(paths).Save(settings);
         var loaded = new SettingsStore(paths).Current;
@@ -46,6 +46,8 @@ public sealed class CoreTests : IDisposable
         Assert.Equal(new StreamQuality(Resolution.P1080, 60, VideoCodec.H264, 100000), loaded.Quality);
         Assert.True(loaded.SetupCompleted);
         Assert.False(loaded.VSync);
+        Assert.Equal(100, loaded.Volume);
+        Assert.False(loaded.Muted);
     }
 
     [Fact]

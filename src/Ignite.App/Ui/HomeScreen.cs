@@ -17,6 +17,10 @@ namespace Ignite.App.Ui;
 /// </summary>
 internal sealed class HomeScreen
 {
+    private const float CardWidth = 280;
+    private const float CardHeight = 332;
+    private const float ArtHeight = 160;
+
     private readonly AppServices _services;
     private readonly ForgetConsoleDialog _forget;
     private readonly WakeAndPlay _wake = new();
@@ -61,12 +65,11 @@ internal sealed class HomeScreen
     public void Draw()
     {
         var consoles = PlayableConsoles.Merge(_entries, _services.Online.Consoles);
-        Widgets.BeginColumn("home", 1120);
-        Widgets.Space(24);
-        Widgets.Title("Your consoles");
-        Widgets.Muted(consoles.Count == 0 ? "Sign in or pair your PS5 to get started." : "Pick a console to start playing.");
-        Widgets.Space(6);
-        DrawBanners(_entries, consoles);
+        Widgets.BeginColumn("home", 1100);
+        Widgets.Space(12);
+        DrawHeader(consoles.Count > 0);
+        Widgets.Space(14);
+        DrawNotices(_entries, consoles);
 
         if (consoles.Count == 0)
             DrawEmptyState();
@@ -74,34 +77,50 @@ internal sealed class HomeScreen
             DrawGrid(consoles);
 
         _forget.Draw();
-        Widgets.Space(40);
+        Widgets.Space(32);
         Widgets.EndColumn();
     }
 
-    private void DrawBanners(IReadOnlyList<ConsoleEntry> entries, IReadOnlyList<PlayableConsole> consoles)
+    /// <summary>The title, with a button to pair another console once there is one.</summary>
+    private void DrawHeader(bool anyConsole)
     {
-        foreach (var problem in _services.StartupProblems)
-            Widgets.Banner(problem, Icons.CircleAlert, problem, Theme.Danger);
-        if (_notice is not null && Widgets.Banner("notice", Icons.Info, _notice, Theme.TextMuted, "Dismiss"))
-            _notice = null;
-        if (_wakeJob.Error is { } error && Widgets.Banner("wake-error", Icons.CircleAlert, $"Could not wake the console: {error}", Theme.Danger, "Dismiss"))
-            _wakeJob.ClearError();
-        DrawSharingBanners(entries);
-        DrawUpdateBanner();
-        DrawOnlineBanners();
-
-        // A console PSN lists already has a card that plays it without pairing.
-        var found = entries.FirstOrDefault(e => !e.Registered && e.State == ConsoleState.Ready && !consoles.Any(c => ReferenceEquals(c.Local, e)));
-        if (found is not null && Widgets.Banner("found", Icons.Sparkles, $"New PS5 found on your network: {found.Name}", Theme.Accent, "Pair"))
+        var y = ImGui.GetCursorPosY();
+        Widgets.Title("Consoles");
+        if (!anyConsole)
+            return;
+        var titleHeight = ImGui.GetItemRectSize().Y;
+        var label = $"{Icons.Plus}  Pair a console";
+        Widgets.SameLineRight(Widgets.ButtonWidth(label, small: true));
+        ImGui.SetCursorPosY(y + ((titleHeight - Widgets.ButtonHeight(small: true)) / 2));
+        if (Widgets.Button(label, small: true))
             PairRequested?.Invoke();
     }
 
-    private void DrawOnlineBanners()
+    private void DrawNotices(IReadOnlyList<ConsoleEntry> entries, IReadOnlyList<PlayableConsole> consoles)
+    {
+        foreach (var problem in _services.StartupProblems)
+            Widgets.Notice(problem, Icons.CircleAlert, problem, Theme.Danger);
+        if (_notice is not null && Widgets.Notice("notice", Icons.Info, _notice, Theme.TextMuted, closable: true))
+            _notice = null;
+        if (_wakeJob.Error is { } error && Widgets.Notice("wake-error", Icons.CircleAlert, $"Could not wake the console: {error}", Theme.Danger, closable: true))
+            _wakeJob.ClearError();
+        DrawSharingNotices(entries);
+        DrawUpdateNotice();
+        DrawOnlineNotices();
+
+        // A console PSN lists already has a card that plays it without pairing.
+        var found = entries.FirstOrDefault(e => !e.Registered && e.State == ConsoleState.Ready && !consoles.Any(c => ReferenceEquals(c.Local, e)));
+        if (found is not null && Widgets.Notice("found", Icons.Gamepad, $"{found.Name} is on your network. Pair it to play it here.", Theme.Text, "Pair"))
+            PairRequested?.Invoke();
+        Widgets.Space(4);
+    }
+
+    private void DrawOnlineNotices()
     {
         var online = _services.Online;
         if (_services.Account.AccountId is not null && !_services.Internet.Available)
         {
-            if (Widgets.Banner("sign-in-again", Icons.User, "Sign in to PlayStation Network again to play without pairing and from other networks.", Theme.Accent, "Sign in"))
+            if (Widgets.Notice("sign-in-again", Icons.User, "Sign in to PlayStation Network again to play without pairing and from other networks.", Theme.Warning, "Sign in"))
                 SignInRequested?.Invoke();
             return;
         }
@@ -110,53 +129,53 @@ internal sealed class HomeScreen
             return;
         if (error is PsnException { NeedsSignIn: true })
         {
-            if (Widgets.Banner("online-error", Icons.User, StreamEndMessages.SignInAgain, Theme.Danger, "Sign in"))
+            if (Widgets.Notice("online-error", Icons.User, StreamEndMessages.SignInAgain, Theme.Warning, "Sign in"))
                 SignInRequested?.Invoke();
         }
-        else if (Widgets.Banner("online-error", Icons.CircleAlert, $"Could not get your consoles from PlayStation Network: {error.Message}", Theme.Danger, "Try again"))
+        else if (Widgets.Notice("online-error", Icons.CircleAlert, $"Could not get your consoles from PlayStation Network: {error.Message}", Theme.Danger, "Try again"))
         {
             _dismissedOnlineError = error;
             online.Refresh();
         }
     }
 
-    private void DrawSharingBanners(IReadOnlyList<ConsoleEntry> entries)
+    private void DrawSharingNotices(IReadOnlyList<ConsoleEntry> entries)
     {
         var sharing = _services.Sharing;
-        if (sharing.Error is { } error && Widgets.Banner("share-error", Icons.CircleAlert, $"Could not share the console: {error}", Theme.Danger, "Dismiss"))
+        if (sharing.Error is { } error && Widgets.Notice("share-error", Icons.CircleAlert, $"Could not share the console: {error}", Theme.Danger, closable: true))
             sharing.ClearError();
         if (sharing.HostId is not { } hostId)
             return;
 
         var name = entries.FirstOrDefault(e => e.HostId == hostId)?.Name ?? hostId;
-        if (Widgets.Banner("sharing", Icons.Share, SharingMessage(name, sharing.ShareAddresses, sharing.ClientCount), Theme.Accent, "Stop sharing"))
+        if (Widgets.Notice("sharing", Icons.Share, SharingMessage(name, sharing.ShareAddresses, sharing.ClientCount), Theme.Text, "Stop sharing"))
             sharing.Stop();
         if (sharing.WatchableSession is { } session
-            && Widgets.Banner("watch", Icons.Eye, $"Your friend is playing on {name}. You can watch without taking part.", Theme.Success, "Watch"))
+            && Widgets.Notice("watch", Icons.Eye, $"Your friend is playing on {name}. You can watch without taking part.", Theme.Success, "Watch"))
         {
             WatchRequested?.Invoke(session, name);
         }
     }
 
-    private void DrawUpdateBanner()
+    private void DrawUpdateNotice()
     {
         var updater = _services.Updater;
         var version = updater.AvailableVersion;
         switch (updater.State)
         {
             case UpdateState.Available:
-                if (Widgets.Banner("update", Icons.Download, $"Ignite {version} is available.", Theme.Accent, "Download"))
+                if (Widgets.Notice("update", Icons.Download, $"Ignite {version} is available.", Theme.Text, "Download"))
                     updater.Download();
                 break;
             case UpdateState.Downloading:
-                Widgets.Banner("update", Icons.Download, $"Downloading Ignite {version}... {updater.Progress}%", Theme.Accent);
+                Widgets.Notice("update", Icons.Download, $"Downloading Ignite {version}... {updater.Progress}%", Theme.TextMuted);
                 break;
             case UpdateState.Ready:
-                if (Widgets.Banner("update", Icons.RotateCw, $"Ignite {version} is ready. Restart now, or it installs the next time Ignite starts.", Theme.Success, "Restart now"))
+                if (Widgets.Notice("update", Icons.RotateCw, $"Ignite {version} is ready. Restart now, or it installs the next time Ignite starts.", Theme.Success, "Restart now"))
                     updater.RequestInstall();
                 break;
             case UpdateState.Failed:
-                if (Widgets.Banner("update", Icons.CircleAlert, $"Could not download Ignite {version}: {updater.Error}", Theme.Danger, "Try again"))
+                if (Widgets.Notice("update", Icons.CircleAlert, $"Could not download Ignite {version}: {updater.Error}", Theme.Danger, "Try again"))
                     updater.Download();
                 break;
         }
@@ -182,49 +201,53 @@ internal sealed class HomeScreen
 
     private void DrawEmptyState()
     {
+        Widgets.Space(72);
         if (_services.Online.Loading)
         {
-            Widgets.Space(30);
-            Widgets.Progress("Looking for your consoles on PlayStation Network...");
+            Widgets.Progress("Looking for your consoles on PlayStation Network...", centered: true);
             return;
         }
 
-        Widgets.Space(30);
-        Widgets.BeginCard("empty");
-        Widgets.Space(16);
-        Widgets.Centered(Icons.Gamepad, Theme.HeroSize, Theme.TextMuted);
-        Widgets.Space(6);
+        var signedIn = _services.Internet.Available;
+        Widgets.Centered(Icons.Gamepad, 40, Theme.TextFaint);
+        Widgets.Space(10);
         Widgets.Centered("No consoles yet", Theme.HeadingSize, bold: true);
-        Widgets.Centered(
-            _services.Internet.Available
-                ? "PlayStation Network lists no PS5 for your account. Pair one on this network instead."
-                : "Sign in to PlayStation Network and your consoles show up here, or pair one on this network.",
-            color: Theme.TextMuted);
-        Widgets.Space(14);
-        var width = Theme.Dp(240);
-        ImGui.SetCursorPosX((ImGui.GetWindowWidth() - width) / 2);
-        if (Widgets.Button($"{Icons.Plus}  Pair a console", ButtonKind.Primary, width))
+        Widgets.Space(2);
+        Widgets.CenteredParagraph(
+            signedIn
+                ? "PlayStation Network lists no PS5 for this account. You can pair one on this network instead."
+                : "Sign in to PlayStation Network to see your consoles, or pair one on this network.",
+            420);
+        Widgets.Space(20);
+
+        const string signIn = "Sign in";
+        var pair = $"{Icons.Plus}  Pair a console";
+        var spacing = Theme.Dp(10);
+        var width = Widgets.ButtonWidth(pair) + (signedIn ? 0 : Widgets.ButtonWidth(signIn) + spacing);
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + MathF.Max(0, (ImGui.GetContentRegionAvail().X - width) / 2));
+        if (!signedIn)
+        {
+            if (Widgets.Button(signIn, ButtonKind.Primary))
+                SignInRequested?.Invoke();
+            ImGui.SameLine(0, spacing);
+        }
+
+        if (Widgets.Button(pair, signedIn ? ButtonKind.Primary : ButtonKind.Secondary))
             PairRequested?.Invoke();
-        Widgets.Space(16);
-        Widgets.EndCard();
     }
 
     private void DrawGrid(IReadOnlyList<PlayableConsole> consoles)
     {
-        var size = Theme.Dp(300, 360);
-        var spacing = Theme.Dp(20);
+        var size = Theme.Dp(CardWidth, CardHeight);
+        var spacing = Theme.Dp(16);
         var columns = Math.Max(1, (int)((ImGui.GetContentRegionAvail().X + spacing) / (size.X + spacing)));
-        for (var i = 0; i <= consoles.Count; i++)
+        for (var i = 0; i < consoles.Count; i++)
         {
             if (i % columns != 0)
                 ImGui.SameLine(0, spacing);
             else if (i > 0)
                 ImGui.Dummy(new Vector2(0, spacing - ImGui.GetStyle().ItemSpacing.Y));
-
-            if (i < consoles.Count)
-                DrawCard(consoles[i], size);
-            else if (Widgets.Tile("add-console", Icons.Plus, "Pair a console", size))
-                PairRequested?.Invoke();
+            DrawCard(consoles[i], size);
         }
     }
 
@@ -232,56 +255,67 @@ internal sealed class HomeScreen
     {
         var status = ConsoleStatus.For(console, _wake.HostId == console.Id);
         var tone = ToneColor(status.Tone);
+        var padding = Theme.Dp(18);
 
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Theme.Dp(20, 20));
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(padding));
         ImGui.BeginChild(console.Id, size, ImGuiChildFlags.AlwaysUseWindowPadding | ImGuiChildFlags.Borders, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
         ImGui.PopStyleVar();
 
         var drawList = ImGui.GetWindowDrawList();
         var origin = ImGui.GetWindowPos();
-        var artMin = origin + Theme.Dp(8, 8);
-        var artMax = new Vector2(origin.X + size.X - Theme.Dp(8), origin.Y + Theme.Dp(170));
-        drawList.AddRectFilled(artMin, artMax, Theme.U32(Theme.SurfaceRaised), Theme.Dp(12));
-        var artCenter = (artMin + artMax) / 2;
-        drawList.AddCircleFilled(artCenter, Theme.Dp(58), Theme.U32(Theme.WithAlpha(tone, 0.10f)));
-        drawList.AddCircleFilled(artCenter, Theme.Dp(42), Theme.U32(Theme.WithAlpha(tone, 0.10f)));
-        Widgets.DrawCentered(drawList, Theme.Regular, 56, artCenter, Theme.Text, Icons.Gamepad);
+        if (ImGui.IsWindowHovered(ImGuiHoveredFlags.ChildWindows | ImGuiHoveredFlags.AllowWhenBlockedByPopup))
+            drawList.AddRect(origin, origin + size, Theme.U32(Theme.BorderStrong), ImGui.GetStyle().ChildRounding, ImDrawFlags.None, Theme.Dp(1));
+        var inset = Theme.Dp(6);
+        DrawArt(drawList, origin + new Vector2(inset), new Vector2(origin.X + size.X - inset, origin.Y + Theme.Dp(ArtHeight)), tone, status.Tone == StatusTone.Offline);
 
         if (console.Local is { } local)
         {
-            ImGui.SetCursorPos(new Vector2(size.X - Theme.Dp(56), Theme.Dp(16)));
-            if (Widgets.IconButton(Icons.EllipsisVertical, "menu", "More options"))
+            ImGui.SetCursorPos(new Vector2(size.X - Theme.Dp(14 + 32), Theme.Dp(14)));
+            if (Widgets.IconButton(Icons.EllipsisVertical, "menu", "More options", 32))
                 ImGui.OpenPopup("console-menu");
             DrawMenu(local);
         }
 
-        ImGui.SetCursorPosY(Theme.Dp(186));
-        Widgets.Text(console.Name, Theme.HeadingSize, bold: true);
+        ImGui.SetCursorPos(new Vector2(padding, Theme.Dp(ArtHeight + 16)));
+        ImGui.PushFont(Theme.SemiBold, Theme.HeadingSize - 1);
+        var name = Widgets.Ellipsize(console.Name, size.X - (padding * 2));
+        ImGui.PopFont();
+        Widgets.Text(name, Theme.HeadingSize - 1, bold: true);
         Widgets.Dot(tone);
         ImGui.SameLine(0, Theme.Dp(8));
-        Widgets.Text(status.Label, Theme.SmallSize + 1, tone, bold: true);
+        Widgets.Text(status.Label, Theme.SmallSize);
         if (status.Detail is not null)
             Widgets.Text(status.Detail, Theme.SmallSize, Theme.TextMuted);
 
-        ImGui.SetCursorPosY(size.Y - Theme.Dp(20 + 44));
+        ImGui.SetCursorPosY(size.Y - padding - Widgets.ButtonHeight());
         DrawAction(console, status.Action);
         ImGui.EndChild();
     }
 
+    /// <summary>The top of a card: a dark panel with the controller glyph in a soft glow of the status color.</summary>
+    private static void DrawArt(ImDrawListPtr drawList, Vector2 min, Vector2 max, Vector4 tone, bool offline)
+    {
+        const int rings = 24;
+        drawList.AddRectFilled(min, max, Theme.U32(Theme.SurfaceHover), Theme.Dp(10));
+        var center = (min + max) / 2;
+        drawList.PushClipRect(min, max, true);
+        // Many faint discs stacked from the outside in add up to a smooth radial glow.
+        for (var i = 0; i < rings; i++)
+            drawList.AddCircleFilled(center, Theme.Dp(120) * (1 - (i / (float)rings)), Theme.U32(Theme.WithAlpha(tone, 0.011f)), 64);
+        drawList.PopClipRect();
+        Widgets.DrawCentered(drawList, Theme.Regular, 44, center, Theme.WithAlpha(Theme.Text, offline ? 0.35f : 0.92f), Icons.Gamepad);
+    }
+
     private void DrawMenu(ConsoleEntry entry)
     {
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Theme.Dp(8, 8));
-        if (ImGui.BeginPopup("console-menu"))
-        {
-            if (entry.Registered)
-                DrawPairedMenu(entry);
-            // Pairing makes connections at home faster and lets Ignite wake the console without PSN.
-            else if (ImGui.Selectable($"{Icons.Plus}  Pair on this network"))
-                PairRequested?.Invoke();
-            ImGui.EndPopup();
-        }
-
-        ImGui.PopStyleVar();
+        if (!Widgets.BeginMenu("console-menu", 240))
+            return;
+        if (entry.Registered)
+            DrawPairedMenu(entry);
+        // Pairing makes connections at home faster and lets Ignite wake the console without PSN.
+        else if (Widgets.MenuItem(Icons.Plus, "Pair on this network"))
+            PairRequested?.Invoke();
+        Widgets.EndMenu();
     }
 
     private void DrawPairedMenu(ConsoleEntry entry)
@@ -289,15 +323,15 @@ internal sealed class HomeScreen
         var sharing = _services.Sharing;
         if (sharing.HostId == entry.HostId)
         {
-            if (ImGui.Selectable($"{Icons.Share}  Stop sharing"))
+            if (Widgets.MenuItem(Icons.Share, "Stop sharing"))
                 sharing.Stop();
         }
-        else if (ImGui.Selectable($"{Icons.Share}  Share with a friend", false, entry.Address is null ? ImGuiSelectableFlags.Disabled : ImGuiSelectableFlags.None))
+        else if (Widgets.MenuItem(Icons.Share, "Share with a friend", enabled: entry.Address is not null))
         {
             sharing.Share(entry);
         }
 
-        if (ImGui.Selectable($"{Icons.Trash}  Forget this console"))
+        if (Widgets.MenuItem(Icons.Trash, "Forget this console"))
             _forget.Request(entry.HostId, entry.Name);
     }
 
@@ -359,7 +393,7 @@ internal sealed class HomeScreen
     {
         StatusTone.Ready => Theme.Success,
         StatusTone.Resting => Theme.Warning,
-        StatusTone.Working or StatusTone.Remote => Theme.Accent,
+        StatusTone.Working or StatusTone.Remote => Theme.Text,
         _ => Theme.TextFaint,
     };
 }

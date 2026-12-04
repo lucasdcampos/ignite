@@ -40,21 +40,19 @@ internal sealed class PairingPanel
         if (_pairedName is { } name)
         {
             Widgets.Text($"{Icons.CircleCheck}  {name} is paired", Theme.HeadingSize - 2, Theme.Success, bold: true);
-            Widgets.Muted("You can play on it from the home screen.");
-            Widgets.Space(4);
-            if (Widgets.Button($"{Icons.Plus}  Pair another console", ButtonKind.Ghost))
+            Widgets.Muted("You can play it from the home screen.", Theme.SmallSize);
+            Widgets.Space(6);
+            if (Widgets.Button($"{Icons.Plus}  Pair another console", ButtonKind.Ghost, small: true))
                 Reset();
             return;
         }
 
-        Widgets.Text("On your PS5", bold: true);
-        Widgets.Space(2);
-        Widgets.NumberedStep(1, "Go to Settings > System > Remote Play and turn on Enable Remote Play.");
-        Widgets.NumberedStep(2, "Select Pair Device. An 8-digit code appears on your TV.");
+        Widgets.NumberedStep(1, "On your PS5, go to Settings › System › Remote Play and turn on Remote Play.");
+        Widgets.NumberedStep(2, "Select Pair Device. A code appears on your TV.");
         Widgets.NumberedStep(3, "Pick your console below and type the code.");
-        Widgets.Space(10);
+        Widgets.Space(14);
 
-        Widgets.Text("Consoles on your network", bold: true);
+        Widgets.Label("Consoles on your network");
         var entries = _services.Browser.Snapshot();
         var candidates = entries.Where(e => !e.Registered && e.Address is not null).ToList();
         DrawCandidates(candidates);
@@ -69,8 +67,8 @@ internal sealed class PairingPanel
     {
         if (candidates.Count == 0)
         {
-            Widgets.Progress("Looking for your PS5...");
-            Widgets.Muted("Make sure it's turned on (not in rest mode) and connected to the same network as this computer.", Theme.SmallSize);
+            Widgets.Progress("Looking for your PS5...", Theme.SmallSize);
+            Widgets.Text("Make sure it is on (not in rest mode) and on the same network as this computer.", Theme.SmallSize, Theme.TextFaint);
             return;
         }
 
@@ -81,7 +79,7 @@ internal sealed class PairingPanel
         foreach (var entry in candidates)
         {
             var isReady = entry.State == ConsoleState.Ready;
-            var detail = isReady ? $"Ready to pair  ·  {entry.Address}" : "In rest mode. Turn it on with the PS button on your controller.";
+            var detail = isReady ? "Ready to pair" : "In rest mode. Press the PS button on its controller to turn it on.";
             if (Widgets.ListRow(entry.HostId, Icons.Gamepad, entry.Name, detail, entry.HostId == _selectedHostId, isReady))
                 _selectedHostId = entry.HostId;
         }
@@ -89,15 +87,17 @@ internal sealed class PairingPanel
 
     private void DrawManualAddress(IReadOnlyList<ConsoleEntry> entries)
     {
-        if (Widgets.Button(_showManualAddress ? "Hide" : "Can't find your console?", ButtonKind.Ghost))
+        Widgets.Space(2);
+        if (Widgets.Button(_showManualAddress ? "Hide" : "Can't find your console?", ButtonKind.Ghost, small: true))
             _showManualAddress = !_showManualAddress;
         if (!_showManualAddress)
             return;
 
-        Widgets.Muted("Enter its IP address. On the PS5 you find it in Settings > Network > Connection Status.", Theme.SmallSize);
+        Widgets.Text("Enter its IP address. The PS5 shows it in Settings › Network › Connection Status.", Theme.SmallSize, Theme.TextMuted);
         ImGui.SetNextItemWidth(Theme.Dp(220));
         var submitted = ImGui.InputTextWithHint("##address", "192.168.0.10", ref _manualAddress, 64, ImGuiInputTextFlags.EnterReturnsTrue);
         ImGui.SameLine();
+        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + ((ImGui.GetFrameHeight() - Widgets.ButtonHeight()) / 2));
         if (Widgets.Button($"{Icons.Search}  Search") || submitted)
         {
             _invalidAddress = !IPAddress.TryParse(_manualAddress.Trim(), out var address) || address.AddressFamily != AddressFamily.InterNetwork;
@@ -141,8 +141,8 @@ internal sealed class PairingPanel
 
     private void DrawPin(ConsoleEntry console)
     {
-        Widgets.Space(10);
-        Widgets.Text($"Code shown on your TV for {console.Name}", bold: true);
+        Widgets.Space(12);
+        Widgets.Label($"Code shown on the TV by {console.Name}");
         ImGui.PushFont(Theme.SemiBold, 26);
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, Theme.Dp(16, 10));
         ImGui.SetNextItemWidth(Theme.Dp(230));

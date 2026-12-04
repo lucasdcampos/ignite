@@ -72,6 +72,11 @@ public sealed record AppSettings
 
     public bool Fullscreen { get; init; }
 
+    /// <summary>Game audio volume from 0 to 100, set with the stream controls.</summary>
+    public int Volume { get; init; } = 100;
+
+    public bool Muted { get; init; }
+
     /// <summary>The launcher window's position and size when Ignite last closed, or null.</summary>
     public WindowBounds? Window { get; init; }
 

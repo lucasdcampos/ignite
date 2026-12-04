@@ -48,18 +48,18 @@ internal sealed record ConsoleStatus(string Label, string? Detail, StatusTone To
         if (console.Online is not { } online)
             return Offline;
         if (!online.RemotePlayEnabled)
-            return new ConsoleStatus("Remote Play is off", "Turn it on in the PS5's Settings > System > Remote Play.", StatusTone.Offline, ConsoleAction.Unavailable);
+            return new ConsoleStatus("Remote Play is off", "Turn it on in the PS5's Settings › System › Remote Play.", StatusTone.Offline, ConsoleAction.Unavailable);
         return local?.Address is null ? Away : local.State switch
         {
-            ConsoleState.Ready => new ConsoleStatus("Ready to play", local.RunningApp ?? "Connects through PlayStation Network.", StatusTone.Ready, ConsoleAction.PlayOverInternet),
-            ConsoleState.Standby => new ConsoleStatus("In rest mode", "Ignite will turn it on through PlayStation Network.", StatusTone.Resting, ConsoleAction.PlayOverInternet),
+            ConsoleState.Ready => new ConsoleStatus("Ready to play", local.RunningApp ?? "Plays through PlayStation Network.", StatusTone.Ready, ConsoleAction.PlayOverInternet),
+            ConsoleState.Standby => new ConsoleStatus("In rest mode", "Ignite turns it on through PlayStation Network.", StatusTone.Resting, ConsoleAction.PlayOverInternet),
             _ => Away,
         };
     }
 
     private static ConsoleStatus Offline { get; } =
-        new("Not found", "Make sure it is plugged in and on the same network.", StatusTone.Offline, ConsoleAction.Unavailable);
+        new("Not found", "Check that it is plugged in and on this network.", StatusTone.Offline, ConsoleAction.Unavailable);
 
     private static ConsoleStatus Away { get; } =
-        new("Over the internet", "Not on this network. Ignite connects through PlayStation Network and turns it on if needed.", StatusTone.Remote, ConsoleAction.PlayOverInternet);
+        new("Over the internet", "Plays through PlayStation Network, which turns it on.", StatusTone.Remote, ConsoleAction.PlayOverInternet);
 }

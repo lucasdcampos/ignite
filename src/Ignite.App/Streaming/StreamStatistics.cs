@@ -3,6 +3,14 @@ using Ignite.App.Video;
 
 namespace Ignite.App.Streaming;
 
+internal enum ConnectionQuality
+{
+    Unknown,
+    Good,
+    Fair,
+    Poor,
+}
+
 /// <param name="ShownFps">Pictures shown per second, interpolated ones included.</param>
 /// <param name="PacketLossPercent">Video packets lost during the last second, or null when unknown (watching).</param>
 /// <param name="FramesLost">Video frames that could not be rebuilt since the stream started.</param>
@@ -17,7 +25,23 @@ internal sealed record StreamStatistics(
     SmoothMotionState SmoothMotion = SmoothMotionState.Off,
     double ShownFps = 0,
     double? PacketLossPercent = null,
-    int FramesLost = 0);
+    int FramesLost = 0)
+{
+    // Round trips seen at home are a few ms and over the internet tens of ms; past these limits input feels late.
+    private const int FairRttMs = 40;
+    private const int PoorRttMs = 100;
+    private const double FairLossPercent = 2;
+    private const double PoorLossPercent = 10;
+
+    /// <summary>How the connection is doing, from the latency and the packet loss of the last second.</summary>
+    public ConnectionQuality Quality => (RttMs, PacketLossPercent) switch
+    {
+        (null, null) => ConnectionQuality.Unknown,
+        _ when RttMs > PoorRttMs || PacketLossPercent >= PoorLossPercent => ConnectionQuality.Poor,
+        _ when RttMs > FairRttMs || PacketLossPercent >= FairLossPercent => ConnectionQuality.Fair,
+        _ => ConnectionQuality.Good,
+    };
+}
 
 /// <summary>Counts what a stream delivers and turns it into per-second figures about once a second.</summary>
 internal sealed class StreamStatisticsSampler

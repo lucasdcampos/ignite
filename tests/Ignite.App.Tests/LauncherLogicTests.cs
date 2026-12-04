@@ -115,29 +115,34 @@ public sealed class LauncherLogicTests : IDisposable
     }
 
     [Fact]
-    public void SetupFlow_RequiresSignInAndLeavesPairingOptional()
+    public void SetupFlow_MovesOnFromTheSignInByItselfOnceSignedIn()
     {
         var flow = new SetupFlow();
-        Assert.True(flow.CanContinue(signedIn: false));
+        // The welcome waits for its button, even for an account that is already signed in.
+        flow.Update(signedIn: true);
         flow.Back();
         Assert.Equal(SetupStep.Welcome, flow.Step);
 
         flow.Next();
-        Assert.False(flow.CanContinue(signedIn: false));
-        Assert.True(flow.CanContinue(signedIn: true));
+        flow.Update(signedIn: false);
+        Assert.Equal(SetupStep.SignIn, flow.Step);
+        flow.Back();
+        Assert.Equal(SetupStep.Welcome, flow.Step);
 
         flow.Next();
-        Assert.Equal(SetupStep.Pair, flow.Step);
-        Assert.True(flow.CanContinue(signedIn: true));
-
-        flow.Next();
-        flow.Next();
+        flow.Update(signedIn: true);
         Assert.Equal(SetupStep.Done, flow.Step);
         flow.Next();
         flow.Back();
         Assert.Equal(SetupStep.Done, flow.Step);
-        Assert.False(flow.CanContinue(signedIn: true));
     }
+
+    [Theory]
+    [InlineData(new[] { "PS5-838" }, "Found PS5-838 on your PlayStation account.")]
+    [InlineData(new[] { "Living Room", "Bedroom" }, "Found Living Room and Bedroom on your PlayStation account.")]
+    [InlineData(new[] { "A", "B", "C" }, "Found 3 consoles on your PlayStation account.")]
+    public void Setup_NamesTheConsolesPsnFound(string[] names, string expected) =>
+        Assert.Equal(expected, SetupScreen.DescribeFound(names));
 
     [Fact]
     public async Task AppServices_NeedsSetupUntilCompletedOrAlreadyConfigured()

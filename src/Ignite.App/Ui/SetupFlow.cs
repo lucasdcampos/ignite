@@ -4,26 +4,25 @@ internal enum SetupStep
 {
     Welcome,
     SignIn,
-    Pair,
-    Quality,
     Done,
 }
 
-/// <summary>Order and gating of the first-run setup steps.</summary>
+/// <summary>
+/// Order of the first-run setup steps. Signing in is the only real step: PSN lists the consoles
+/// of the account, pairing only makes connections at home faster
+/// (docs/architecture.md#one-list-of-consoles) and the default quality suits most networks, so
+/// both stay on the home screen and in Settings.
+/// </summary>
 internal sealed class SetupFlow
 {
     public SetupStep Step { get; private set; }
 
-    /// <summary>
-    /// Signing in is required. Pairing is optional: PSN lists the consoles of the account, and
-    /// pairing only makes connections at home faster (docs/architecture.md#one-list-of-consoles).
-    /// </summary>
-    public bool CanContinue(bool signedIn) => Step switch
+    /// <summary>Leaves the sign-in step as soon as the account is signed in, with no button to press.</summary>
+    public void Update(bool signedIn)
     {
-        SetupStep.SignIn => signedIn,
-        SetupStep.Done => false,
-        _ => true,
-    };
+        if (Step == SetupStep.SignIn && signedIn)
+            Step = SetupStep.Done;
+    }
 
     public void Next()
     {
@@ -33,7 +32,7 @@ internal sealed class SetupFlow
 
     public void Back()
     {
-        if (Step is not SetupStep.Welcome and not SetupStep.Done)
-            Step--;
+        if (Step == SetupStep.SignIn)
+            Step = SetupStep.Welcome;
     }
 }

@@ -1,4 +1,3 @@
-using Hexa.NET.ImGui;
 using Ignite.Core.Settings;
 using Ignite.Protocol.Session;
 
@@ -23,22 +22,20 @@ internal static class QualityEditor
 
         Widgets.Label("Resolution");
         var changed = Widgets.Segmented("resolution", ResolutionNames, ref resolution);
+        Widgets.Space(4);
         Widgets.Label("Frame rate");
         changed |= Widgets.Segmented("fps", FpsNames, ref fps);
+        Widgets.Space(4);
         Widgets.Label("Video format");
         changed |= Widgets.Segmented("codec", CodecNames, ref codec);
-        Widgets.Text("HEVC gives a better picture for the same bandwidth. HDR needs an HDR display.", Theme.SmallSize, Theme.TextFaint);
+        Widgets.Text("HEVC looks better at the same bitrate. HDR needs an HDR display.", Theme.SmallSize, Theme.TextFaint);
         Widgets.Space(4);
-        changed |= Widgets.Toggle("Automatic bitrate", "Picks a bitrate that suits the resolution.", ref automatic);
+        changed |= Widgets.Toggle("Automatic bitrate", automatic ? $"{quality.EffectiveBitrateKbps / 1000} Mbps, chosen for the resolution." : null, ref automatic);
         if (!automatic)
-        {
-            ImGui.SetNextItemWidth(Widgets.Fill);
-            changed |= ImGui.SliderInt("##bitrate", ref mbps, 2, 100, "%d Mbps");
-        }
+            changed |= Widgets.Slider("##bitrate", ref mbps, 2, 100, $"{mbps} Mbps");
 
         if (changed)
             quality = new StreamQuality((Resolution)resolution, FpsValues[fps], (VideoCodec)(codec + 1), automatic ? null : mbps * 1000);
-        Widgets.Text($"Uses up to {quality.EffectiveBitrateKbps / 1000} Mbps of your network.", Theme.SmallSize, Theme.TextMuted);
         return changed;
     }
 
