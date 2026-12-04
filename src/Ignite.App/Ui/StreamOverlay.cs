@@ -20,10 +20,12 @@ internal sealed class StreamOverlay
     {
         _panel = new StreamPanel(settings);
         _panel.RestartRequested += () => RestartRequested?.Invoke();
-        _panel.DisconnectRequested += () =>
+        _panel.DisconnectRequested += rest =>
         {
             _panel.Close();
-            _ = _stream?.StopAsync();
+            if (_stream is null)
+                return;
+            _ = rest ? _stream.PutConsoleToRestAsync() : _stream.StopAsync();
         };
     }
 
@@ -53,9 +55,15 @@ internal sealed class StreamOverlay
         }
 
         if (stream.State == StreamState.Connecting)
+        {
             DrawConnecting(stream);
+        }
         else
+        {
+            if (stream.ScreenHidden)
+                DrawScreenHidden();
             DrawControls(stream, fullscreen, now);
+        }
 
         DrawPasscode(stream);
     }
@@ -84,6 +92,20 @@ internal sealed class StreamOverlay
         if (Widgets.Button("Cancel", ButtonKind.Secondary, width))
             _ = stream.StopAsync();
         Widgets.EndCard();
+        ImGui.End();
+    }
+
+    /// <summary>Says why the picture is a blocked screen, at the top of the window.</summary>
+    private static void DrawScreenHidden()
+    {
+        var viewport = ImGui.GetMainViewport();
+        ImGui.SetNextWindowPos(viewport.WorkPos + new Vector2(viewport.WorkSize.X / 2, Theme.Dp(20)), ImGuiCond.Always, new Vector2(0.5f, 0));
+        ImGui.SetNextWindowBgAlpha(0.85f);
+        ImGui.Begin(
+            "screen-hidden",
+            ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoSavedSettings
+            | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoInputs);
+        Widgets.Text($"{Icons.Info}  Your PS5 hides this screen from Remote Play. Some apps and system screens cannot be streamed.", Theme.SmallSize);
         ImGui.End();
     }
 

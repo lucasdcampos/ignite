@@ -5,6 +5,7 @@ using Hexa.NET.SDL3;
 using ImGuiSdlEvent = Hexa.NET.ImGui.Backends.SDL3.SDLEvent;
 using ImGuiSdlRenderer = Hexa.NET.ImGui.Backends.SDL3.SDLRenderer;
 using ImGuiSdlWindow = Hexa.NET.ImGui.Backends.SDL3.SDLWindow;
+using Ignite.Core.Settings;
 using SdlEvent = Hexa.NET.SDL3.SDLEvent;
 
 namespace Ignite.App.Platform;
@@ -19,7 +20,8 @@ internal sealed unsafe class SdlHost : IDisposable
     private readonly FrameLimiter _limiter = new();
     private bool _vsync;
 
-    public SdlHost(string title, int width, int height)
+    /// <param name="bounds">Where the window was last time; ignored when no display shows its title bar.</param>
+    public SdlHost(string title, int width, int height, WindowBounds? bounds = null)
     {
         // Closing the window while streaming only ends the stream, so it must not quit SDL.
         SDL.SetHint("SDL_QUIT_ON_LAST_WINDOW_CLOSE", "0");
@@ -33,6 +35,14 @@ internal sealed unsafe class SdlHost : IDisposable
         if (Window.IsNull)
             throw new InvalidOperationException($"Could not create the window: {LastError}");
         SDL.SetWindowMinimumSize(Window, (int)(MinimumWidth * scale), (int)(MinimumHeight * scale));
+        if (bounds is not null && IsOnADisplay(bounds))
+        {
+            SDL.SetWindowSize(Window, bounds.Width, bounds.Height);
+            SDL.SetWindowPosition(Window, bounds.X, bounds.Y);
+            if (bounds.Maximized)
+                SDL.MaximizeWindow(Window);
+        }
+
         var icon = WindowIcon.Load();
         if (!icon.IsNull)
         {
@@ -106,6 +116,24 @@ internal sealed unsafe class SdlHost : IDisposable
 
     public void SetFullscreen(bool fullscreen) => SDL.SetWindowFullscreen(Window, fullscreen);
 
+    /// <summary>
+    /// The window's position and size to restore on the next start, or <paramref name="previous"/>
+    /// in fullscreen. A maximized window keeps the size it had before, which SDL does not report.
+    /// </summary>
+    public WindowBounds? Bounds(WindowBounds? previous)
+    {
+        var flags = (SDLWindowFlags)SDL.GetWindowFlags(Window);
+        if (flags.HasFlag(SDLWindowFlags.Fullscreen))
+            return previous;
+        if (flags.HasFlag(SDLWindowFlags.Maximized))
+            return previous is null ? null : previous with { Maximized = true };
+
+        int x, y, width, height;
+        SDL.GetWindowPosition(Window, &x, &y);
+        SDL.GetWindowSize(Window, &width, &height);
+        return new WindowBounds(x, y, width, height, Maximized: false);
+    }
+
     /// <summary>Polls events, forwarding them to ImGui and then to the handler.</summary>
     public static void PumpEvents(Action<SdlEvent> handler)
     {
@@ -169,6 +197,34 @@ internal sealed unsafe class SdlHost : IDisposable
         var saved = SDL.SaveBMP(surface, path);
         SDL.DestroySurface(surface);
         return saved;
+    }
+
+    /// <summary>True when a display's usable area contains the top of the window, where it can be dragged.</summary>
+    private static bool IsOnADisplay(WindowBounds bounds)
+    {
+        int count;
+        var displays = SDL.GetDisplays(&count);
+        if (displays == null)
+            return false;
+        try
+        {
+            for (var i = 0; i < count; i++)
+            {
+                SDLRect area;
+                if (SDL.GetDisplayUsableBounds(displays[i], &area)
+                    && bounds.X + (bounds.Width / 2) >= area.X && bounds.X + (bounds.Width / 2) < area.X + area.W
+                    && bounds.Y >= area.Y && bounds.Y < area.Y + area.H)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+        finally
+        {
+            SDL.Free(displays);
+        }
     }
 
     public void Dispose()

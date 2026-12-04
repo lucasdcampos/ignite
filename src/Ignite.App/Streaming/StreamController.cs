@@ -38,6 +38,7 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
     // About 7 s were seen on a PS5 after a clean disconnect; the docs mention up to 15 s.
     private static readonly TimeSpan InUseTimeout = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan InUseRetryInterval = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan RestTimeout = TimeSpan.FromSeconds(2);
 
     private readonly VideoPresenter _presenter;
     private readonly HapticsOutput _haptics;
@@ -55,6 +56,7 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
     private TaskCompletionSource<string?>? _passcodeRequest;
     private VideoCodecKind _codec;
     private bool _hardwareDecoding;
+    private volatile bool _restRequested;
 
     public StreamController(VideoPresenter presenter, HapticsOutput haptics, ILogger logger)
     {
@@ -85,10 +87,10 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
     /// <summary>Gamepad feedback from the console, applied by the UI thread.</summary>
     public ConcurrentQueue<Action<Input.GamepadInput>> GamepadFeedback { get; } = new();
 
-    /// <param name="restart">The previous stream was ended to apply new settings.</param>
-    public void Start(RpCryptTables tables, IPAddress address, StoredConsole console, AppSettings settings, bool dualSense, bool restart = false)
+    /// <param name="status">What the connecting screen says instead of "Connecting to ...", for example on a restart.</param>
+    public void Start(RpCryptTables tables, IPAddress address, StoredConsole console, AppSettings settings, bool dualSense, string? status = null)
     {
-        var options = Prepare(settings, dualSense, restart ? "Applying the new settings..." : $"Connecting to {console.Nickname}...");
+        var options = Prepare(settings, dualSense, status ?? $"Connecting to {console.Nickname}...");
         _logger.ConnectingLocally(console.Nickname, address, options);
         _ = Task.Run(() => ConnectAsync(
             token => ConnectRetry.WhileInUseAsync(
@@ -106,9 +108,9 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
     }
 
     /// <summary>Connects to a console on another network through PSN (docs/architecture.md#internet-connection).</summary>
-    public void StartOverInternet(InternetConnector connector, PsnConsole console, AppSettings settings, bool dualSense, bool restart = false)
+    public void StartOverInternet(InternetConnector connector, PsnConsole console, AppSettings settings, bool dualSense, string? status = null)
     {
-        var options = Prepare(settings, dualSense, restart ? "Applying the new settings..." : $"Connecting to {console.Name} over the internet...");
+        var options = Prepare(settings, dualSense, status ?? $"Connecting to {console.Name} over the internet...");
         _logger.Requested(options);
         _ = Task.Run(() => ConnectAsync(
             token => connector.ConnectAsync(console, options, this, RequestPasscodeAsync, step => Message = step, token),
@@ -144,8 +146,22 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
 
     public void UpdateInput(in ControllerState state) => _session?.Stream.UpdateController(state);
 
-    public StreamStatistics? Statistics() =>
-        State == StreamState.Streaming ? _statistics.Sample(_presenter, _video?.Description, _session?.Network.RttMilliseconds) : null;
+    public StreamStatistics? Statistics() => State == StreamState.Streaming
+        ? _statistics.Sample(_presenter, _video?.Description, _session?.Network.RttMilliseconds, _session?.Stream.VideoPackets, _session?.Stream.FramesLost ?? 0)
+        : null;
+
+    /// <summary>The console shows a blocked screen instead of the picture (some apps and system screens).</summary>
+    public bool ScreenHidden => _session?.Ctrl.ScreenHidden ?? false;
+
+    /// <summary>The stream ended because nothing more arrived from the console, not because either side ended it.</summary>
+    public bool LostConnection { get; private set; }
+
+    /// <summary>Ends the session after asking the console to go to rest mode, like the official app's option on disconnect.</summary>
+    public Task PutConsoleToRestAsync()
+    {
+        _restRequested = true;
+        return StopAsync();
+    }
 
     /// <summary>Ends the session; safe to call several times and from any thread.</summary>
     public Task StopAsync()
@@ -164,6 +180,8 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
         if (_spectators is not null)
             await _spectators.DisposeAsync();
         _spectators = null;
+        if (_session is not null && _restRequested)
+            await SendToRestAsync(_session);
         if (_session is not null)
             await _session.DisposeAsync();
         _session = null;
@@ -255,6 +273,7 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
                 _spectators = SpectatorLink.Start(new IPEndPoint(spectatorHost, SpectatorLink.Port), options.Codec, stream.ExportConsoleKey(), stream.RequestKeyFrameAsync);
             var reason = await _session.WaitForEndAsync();
             _logger.StreamEnded(reason);
+            LostConnection = !IsStopping && reason.StartsWith(StreamConnection.ConnectionLostReason, StringComparison.Ordinal);
             Message ??= StreamEndMessages.ForEnd(reason);
         }
         catch (OperationCanceledException)
@@ -289,6 +308,20 @@ internal sealed class StreamController : IStreamSink, IAsyncDisposable
             Message = null;
         State = StreamState.Ended;
         await StopAsync();
+    }
+
+    private async Task SendToRestAsync(RemotePlaySession session)
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(RestTimeout);
+            await session.Ctrl.GoToRestAsync(timeout.Token);
+            _logger.SentToRest();
+        }
+        catch (Exception e) when (e is OperationCanceledException || ExpectedFailure.Matches(e))
+        {
+            _logger.RestFailed(e);
+        }
     }
 
     private Task<string?> RequestPasscodeAsync(bool previousAttemptFailed, CancellationToken cancellationToken)

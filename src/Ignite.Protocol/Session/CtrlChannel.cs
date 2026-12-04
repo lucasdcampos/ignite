@@ -59,9 +59,14 @@ public sealed class CtrlChannel : IAsyncDisposable
     /// <summary>Console type from RP-Server-Type: 0 PS4, 1 PS4 Pro, 2 PS5.</summary>
     public int? ServerType { get; private set; }
 
+    /// <summary>The content on screen cannot be streamed (RP-Prohibit); the console shows a blocked screen.</summary>
     public bool StreamingProhibited { get; private set; }
 
+    /// <summary>The console reported that it cannot display the picture right now, or null before any report.</summary>
     public bool? DisplayBlocked { get; private set; }
+
+    /// <summary>The console shows a blocked screen instead of the picture.</summary>
+    public bool ScreenHidden => StreamingProhibited || DisplayBlocked == true;
 
     /// <summary>Completes when the console closes the channel or it fails.</summary>
     public Task Closed => _closed.Task;

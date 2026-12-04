@@ -57,6 +57,12 @@ public sealed class StreamConnection : ITakionHandler, IVideoReceiverSink, IAudi
     /// <summary>Completes with the reason when the console or the network ends the stream.</summary>
     public Task<string> Disconnected => _disconnected.Task;
 
+    /// <summary>Video packets received and lost since the stream started.</summary>
+    public (long Received, long Lost) VideoPackets => _videoStats.Totals;
+
+    /// <summary>Video frames that could not be rebuilt, even with FEC.</summary>
+    public int FramesLost => _video?.FramesLost ?? 0;
+
     public static Task<StreamConnection> ConnectAsync(
         IPEndPoint console,
         StreamOptions options,

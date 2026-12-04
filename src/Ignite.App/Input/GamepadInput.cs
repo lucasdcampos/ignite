@@ -5,7 +5,10 @@ using Ignite.Protocol.Stream;
 
 namespace Ignite.App.Input;
 
-/// <summary>Reads the first connected gamepad and maps it to the console's controller state.</summary>
+/// <summary>
+/// Reads one gamepad and maps it to the console's controller state: the one connected last, so
+/// plugging in a controller switches to it, or the first one when that goes away.
+/// </summary>
 internal sealed unsafe class GamepadInput : IDisposable
 {
     private const float StandardGravity = 9.80665f;
@@ -44,7 +47,16 @@ internal sealed unsafe class GamepadInput : IDisposable
 
     public bool IsUsbDualSense => IsDualSense && SDL.GetGamepadConnectionState(_gamepad) == SDLJoystickConnectionState.Wired;
 
-    /// <summary>Opens the first gamepad if none is open. Call on device added/removed events.</summary>
+    /// <summary>Switches to a gamepad that was just connected. Call on device added events.</summary>
+    public void Use(int id)
+    {
+        Close();
+        Open(id);
+        if (_gamepad.IsNull)
+            Refresh();
+    }
+
+    /// <summary>Opens the first gamepad if none is open. Call at start and on device removed events.</summary>
     public void Refresh()
     {
         if (!_gamepad.IsNull && SDL.GamepadConnected(_gamepad))

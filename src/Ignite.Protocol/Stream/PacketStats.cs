@@ -7,21 +7,35 @@ public sealed class PacketStats
     private int? _last;
     private int _received;
     private int _lost;
+    private long _totalReceived;
+    private long _totalLost;
 
     public void Record(ushort sequence)
     {
         lock (_lock)
         {
             _received++;
+            _totalReceived++;
             if (_last is { } last)
             {
                 var gap = unchecked((short)(sequence - (ushort)last)) - 1;
                 if (gap < 0)
                     return;
                 _lost += gap;
+                _totalLost += gap;
             }
 
             _last = sequence;
+        }
+    }
+
+    /// <summary>Packets received and lost since the stream started.</summary>
+    public (long Received, long Lost) Totals
+    {
+        get
+        {
+            lock (_lock)
+                return (_totalReceived, _totalLost);
         }
     }
 

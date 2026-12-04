@@ -19,6 +19,7 @@ internal sealed class StreamPanel
     private const float Padding = 20;
     private static readonly string[] PlayingTabs = ["Picture", "Quality", "Details"];
     private static readonly string[] WatchingTabs = ["Picture", "Details"];
+    private const string DisconnectMenu = "disconnect-menu";
 
     private readonly SettingsStore _settings;
     private StreamQuality _quality = new();
@@ -30,7 +31,8 @@ internal sealed class StreamPanel
 
     public event Action? RestartRequested;
 
-    public event Action? DisconnectRequested;
+    /// <summary>The user ends the stream; true when the PS5 should go to rest mode too.</summary>
+    public event Action<bool>? DisconnectRequested;
 
     public bool Visible { get; private set; }
 
@@ -157,7 +159,14 @@ internal sealed class StreamPanel
     private void DrawFooter(AppSettings running, bool watching)
     {
         if (Widgets.Button(watching ? $"{Icons.X}  Stop watching" : $"{Icons.X}  Disconnect", ButtonKind.Danger))
-            DisconnectRequested?.Invoke();
+        {
+            if (watching)
+                DisconnectRequested?.Invoke(false);
+            else
+                ImGui.OpenPopup(DisconnectMenu);
+        }
+
+        DrawDisconnectMenu();
         if (Tab != "Quality")
             return;
 
@@ -185,6 +194,21 @@ internal sealed class StreamPanel
         }
     }
 
+    private void DrawDisconnectMenu()
+    {
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Theme.Dp(8, 8));
+        if (ImGui.BeginPopup(DisconnectMenu))
+        {
+            if (ImGui.Selectable($"{Icons.X}  Disconnect"))
+                DisconnectRequested?.Invoke(false);
+            if (ImGui.Selectable($"{Icons.Power}  Disconnect and put the PS5 in rest mode"))
+                DisconnectRequested?.Invoke(true);
+            ImGui.EndPopup();
+        }
+
+        ImGui.PopStyleVar();
+    }
+
     private static void DrawDetails(StreamStatistics? statistics, AppSettings running, bool watching)
     {
         if (statistics is null)
@@ -200,7 +224,10 @@ internal sealed class StreamPanel
             Stat("Decoder", statistics.Decoder ?? "-");
             if (DescribeSmoothMotion(statistics) is { } smoothMotion)
                 Stat("Smooth motion", smoothMotion);
-            Stat("Recovered packets", statistics.FecRecoveries.ToString(CultureInfo.InvariantCulture));
+            if (statistics.PacketLossPercent is { } loss)
+                Stat("Packet loss", $"{loss:0.#} %");
+            Stat("Recovered frames", statistics.FecRecoveries.ToString(CultureInfo.InvariantCulture));
+            Stat("Lost frames", statistics.FramesLost.ToString(CultureInfo.InvariantCulture));
         }
 
         Widgets.Space(4);

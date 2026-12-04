@@ -81,7 +81,8 @@ Dependency direction: `App -> (Core, Media)`, `Core -> (Protocol, Psn, Relay)`, 
   even a bare SDL window presented about 5000 frames per second through Direct3D 11 (OpenGL
   was capped at 144), and Ignite burned well over one CPU core. When VSync works, each frame
   already takes a refresh interval and the limiter never waits.
-- Input: the render loop samples SDL input once per frame and pushes state to the feedback
+- Input: the gamepad used is the one connected last (or the first one left when it goes
+  away). The render loop samples SDL input once per frame and pushes state to the feedback
   sender, which sends at most every 8 ms and at least every 200 ms. While the stream settings
   panel has keyboard or gamepad focus the console gets an idle controller, so nothing stays
   held. The toolbar's PS button holds the PS button for 150 ms (`ButtonPulse`).
@@ -139,10 +140,13 @@ technical options stay behind "Customize" and "Advanced".
     panel opens above the bar, over the settings button.
   - `StreamPanel` (settings button or F1, closed with F1, Escape or its close button) is a
     single 480 dp column: the title with a one-line summary of the stream (picture size, frame
-    rate and frames shown, bandwidth, latency), three tabs, and Disconnect at the bottom. The
+    rate and frames shown, bandwidth, latency), three tabs, and Disconnect at the bottom, which
+    offers to disconnect or to disconnect and put the PS5 in rest mode (the ctrl channel's
+    rest mode message, [ctrl](protocol/06-ctrl.md), sent before the session closes). The
     tabs are Picture (VSync, smooth motion, sharpness, color saturation; these apply at once),
     Quality (hidden while watching a friend's stream) and Details (picture size and frame
-    rate, bandwidth, latency, decoder, smooth motion, recovered packets, requested quality).
+    rate, bandwidth, latency, decoder, smooth motion, packet loss over the last second, frames
+    recovered with FEC, frames lost, requested quality).
     When the window is too short, only the tab's content scrolls, so the title, the tabs and
     the buttons stay in view. Resolution, frame rate, video format, bitrate and hardware
     decoding are fixed for a session
@@ -159,7 +163,12 @@ technical options stay behind "Customize" and "Advanced".
   off; closing the window from the launcher quits), and a stream that ends by itself (console
   disconnect, 5 s of silence, see [stream connection](protocol/09-stream-connection.md#detecting-a-lost-connection))
   releases its session immediately. The home screen then explains why, except when the user
-  ended the stream.
+  ended the stream. A stream that ended in silence is connected again once by `StreamHost`
+  ("The connection was lost. Reconnecting..."); a second loss before the new stream plays
+  ends on the launcher.
+- While the console reports that it cannot display the picture (`RP-Prohibit`, or the ctrl
+  display state messages), a line at the top of the stream says that the PS5 hides this screen,
+  since the picture is then the console's blocked screen.
 - `Ui/Widgets` builds the controls (buttons, cards, toggles, option cards, steps, banners) on
   top of Dear ImGui items, so keyboard and gamepad navigation keep working; custom-drawn items
   draw their own focus ring. Escape or the gamepad's Circle button goes back from secondary
@@ -553,7 +562,9 @@ Per-user application data directory (`%APPDATA%/Ignite` on Windows,
 environment variable (handy to try the first-run setup without touching real data). JSON files:
 
 - `settings.json`: stream quality (one of the Performance / Balanced / Quality presets or
-  custom values), display options and whether the first-run setup was completed.
+  custom values), display options, whether the first-run setup was completed, and the window's
+  position and size when Ignite last closed (ignored when no display shows its top edge, for
+  example after a monitor was unplugged).
 - `consoles.json`: registered consoles (nickname, MAC, host id, regist key, RP key).
 - `ignite.log`, `ignite.previous.log`: the [diagnostics](#diagnostics) log of this run and the
   previous one.

@@ -20,8 +20,14 @@ internal sealed class StreamHost : IAsyncDisposable
     private readonly GamepadInput _gamepad;
     private readonly HapticsOutput _haptics;
 
-    // Connects the console being played again, to apply new settings; null while watching.
-    private Action<StreamController, bool>? _connect;
+    private const string ApplyingStatus = "Applying the new settings...";
+    private const string ReconnectingStatus = "The connection was lost. Reconnecting...";
+
+    private readonly ILogger _logger;
+
+    // Connects the console being played, with a status for the connecting screen; null while watching.
+    private Action<StreamController, string?>? _connect;
+    private bool _reconnected;
 
     public StreamHost(AppServices services, VideoPresenter presenter, GamepadInput gamepad, HapticsOutput haptics)
     {
@@ -29,6 +35,7 @@ internal sealed class StreamHost : IAsyncDisposable
         _presenter = presenter;
         _gamepad = gamepad;
         _haptics = haptics;
+        _logger = services.Log.CreateLogger<StreamHost>();
     }
 
     /// <summary>The current or last stream, kept after it ended so the launcher can tell why.</summary>
@@ -40,11 +47,11 @@ internal sealed class StreamHost : IAsyncDisposable
     public void Play(ConsoleEntry entry, StoredConsole console)
     {
         if (entry.Address is { } address)
-            Connect((stream, restart) => stream.Start(_services.Tables, address, console, _services.Settings.Current, DualSense, restart));
+            Connect((stream, status) => stream.Start(_services.Tables, address, console, _services.Settings.Current, DualSense, status));
     }
 
     public void PlayOverInternet(PsnConsole console) =>
-        Connect((stream, restart) => stream.StartOverInternet(_services.Internet, console, _services.Settings.Current, DualSense, restart));
+        Connect((stream, status) => stream.StartOverInternet(_services.Internet, console, _services.Settings.Current, DualSense, status));
 
     public void Watch(IRelayedSession session, string consoleName)
     {
@@ -56,7 +63,7 @@ internal sealed class StreamHost : IAsyncDisposable
     public void Restart()
     {
         if (_connect is { } connect)
-            connect(Replace(), true);
+            connect(Replace(), ApplyingStatus);
     }
 
     public void Stop()
@@ -68,6 +75,7 @@ internal sealed class StreamHost : IAsyncDisposable
     /// <summary>Called every frame before drawing.</summary>
     public void Update()
     {
+        ReconnectIfLost();
         _haptics.SetEnabled(Active && !Current!.Watching && _gamepad.IsUsbDualSense);
         if (Active)
             return;
@@ -102,10 +110,27 @@ internal sealed class StreamHost : IAsyncDisposable
     // The console is told a DualSense is connected unless another kind of gamepad is in use.
     private bool DualSense => _gamepad.IsDualSense || !_gamepad.Connected;
 
-    private void Connect(Action<StreamController, bool> connect)
+    private void Connect(Action<StreamController, string?> connect)
     {
         _connect = connect;
-        connect(Replace(), false);
+        _reconnected = false;
+        connect(Replace(), null);
+    }
+
+    /// <summary>
+    /// A stream that went silent (Wi-Fi hiccup, router restart) is connected again once; a
+    /// second loss in a row ends on the launcher with the reason.
+    /// </summary>
+    private void ReconnectIfLost()
+    {
+        // Once the new stream plays, a later loss may be reconnected again.
+        if (Current?.State == StreamState.Streaming)
+            _reconnected = false;
+        if (Current is not { State: StreamState.Ended, LostConnection: true } || _connect is not { } connect || _reconnected)
+            return;
+        _reconnected = true;
+        _logger.Reconnecting();
+        connect(Replace(), ReconnectingStatus);
     }
 
     /// <summary>Ends the previous stream and resets what it left behind before a new one starts.</summary>

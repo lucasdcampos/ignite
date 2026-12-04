@@ -35,7 +35,7 @@ internal static class Program
             RuntimeInformation.OSArchitecture,
             Environment.Version,
             services.FfmpegVersion ?? "not loaded");
-        using var host = new SdlHost("Ignite", 1280, 800);
+        using var host = new SdlHost("Ignite", 1280, 800, services.Settings.Current.Window);
         log.Display(host.RendererName, host.RefreshRate, host.ContentScale);
         Theme.LoadFonts(ImGui.GetIO());
         Theme.Apply(host.ContentScale);
@@ -98,7 +98,9 @@ internal static class Program
                         running = false;
                 }
 
-                if (type is SDLEventType.GamepadAdded or SDLEventType.GamepadRemoved)
+                if (type == SDLEventType.GamepadAdded)
+                    gamepad.Use(e.Gdevice.Which);
+                if (type == SDLEventType.GamepadRemoved)
                     gamepad.Refresh();
                 if (type is SDLEventType.AudioDeviceAdded or SDLEventType.AudioDeviceRemoved)
                     haptics.Refresh();
@@ -137,6 +139,7 @@ internal static class Program
         }
 
         streams.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        services.Settings.Save(services.Settings.Current with { Window = host.Bounds(services.Settings.Current.Window) });
         services.Updater.InstallIfRequested();
         services.DisposeAsync().AsTask().GetAwaiter().GetResult();
         return 0;

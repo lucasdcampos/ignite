@@ -4,6 +4,8 @@ using Ignite.App.Video;
 namespace Ignite.App.Streaming;
 
 /// <param name="ShownFps">Pictures shown per second, interpolated ones included.</param>
+/// <param name="PacketLossPercent">Video packets lost during the last second, or null when unknown (watching).</param>
+/// <param name="FramesLost">Video frames that could not be rebuilt since the stream started.</param>
 internal sealed record StreamStatistics(
     double Fps,
     double VideoMbps,
@@ -13,7 +15,9 @@ internal sealed record StreamStatistics(
     int Height,
     int? RttMs,
     SmoothMotionState SmoothMotion = SmoothMotionState.Off,
-    double ShownFps = 0);
+    double ShownFps = 0,
+    double? PacketLossPercent = null,
+    int FramesLost = 0);
 
 /// <summary>Counts what a stream delivers and turns it into per-second figures about once a second.</summary>
 internal sealed class StreamStatisticsSampler
@@ -24,6 +28,7 @@ internal sealed class StreamStatisticsSampler
     private long _framesAtLastSample;
     private long _interpolatedAtLastSample;
     private long _bytesAtLastSample;
+    private (long Received, long Lost) _packetsAtLastSample;
     private StreamStatistics? _latest;
 
     /// <summary>Called from the receive thread for every video frame.</summary>
@@ -35,7 +40,8 @@ internal sealed class StreamStatisticsSampler
     }
 
     /// <summary>The latest figures, recomputed when a second has passed.</summary>
-    public StreamStatistics? Sample(VideoPresenter presenter, string? decoder, int? rttMs)
+    /// <param name="packets">Video packets received and lost since the stream started, when known.</param>
+    public StreamStatistics? Sample(VideoPresenter presenter, string? decoder, int? rttMs, (long Received, long Lost)? packets = null, int framesLost = 0)
     {
         var elapsed = _clock.Elapsed.TotalSeconds;
         if (elapsed < 1)
@@ -54,11 +60,21 @@ internal sealed class StreamStatisticsSampler
             height,
             rttMs,
             presenter.SmoothMotionState,
-            (frames + interpolated - _framesAtLastSample - _interpolatedAtLastSample) / elapsed);
+            (frames + interpolated - _framesAtLastSample - _interpolatedAtLastSample) / elapsed,
+            packets is { } now ? LossPercent(now) : null,
+            framesLost);
         _framesAtLastSample = frames;
         _interpolatedAtLastSample = interpolated;
         _bytesAtLastSample = bytes;
         _clock.Restart();
         return _latest;
+    }
+
+    private double LossPercent((long Received, long Lost) now)
+    {
+        var received = now.Received - _packetsAtLastSample.Received;
+        var lost = now.Lost - _packetsAtLastSample.Lost;
+        _packetsAtLastSample = now;
+        return received + lost == 0 ? 0 : 100.0 * lost / (received + lost);
     }
 }

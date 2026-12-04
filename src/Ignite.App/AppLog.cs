@@ -53,6 +53,15 @@ internal static partial class AppLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "The connection failed")]
     public static partial void ConnectionFailed(this ILogger logger, Exception error);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Asked the console to go to rest mode")]
+    public static partial void SentToRest(this ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not ask the console to go to rest mode")]
+    public static partial void RestFailed(this ILogger logger, Exception error);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Reconnecting once after the connection was lost")]
+    public static partial void Reconnecting(this ILogger logger);
+
     /// <summary>Formats stream profiles only when the line is written.</summary>
     public readonly record struct ProfileList(IReadOnlyList<Protocol.Av.VideoStreamProfile> Profiles)
     {

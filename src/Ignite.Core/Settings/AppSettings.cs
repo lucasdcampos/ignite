@@ -48,6 +48,9 @@ public sealed record StreamQuality(
     }
 }
 
+/// <summary>Where the window was, in window coordinates, so the next start opens it there.</summary>
+public sealed record WindowBounds(int X, int Y, int Width, int Height, bool Maximized);
+
 public sealed record AppSettings
 {
     public StreamQuality Quality { get; init; } = new();
@@ -68,6 +71,9 @@ public sealed record AppSettings
     public int SaturationPercent { get; init; } = 100;
 
     public bool Fullscreen { get; init; }
+
+    /// <summary>The launcher window's position and size when Ignite last closed, or null.</summary>
+    public WindowBounds? Window { get; init; }
 
     /// <summary>Upper bound of the loss ratio reported to the console (docs/protocol/14-congestion.md).</summary>
     public double MaxReportedPacketLoss { get; init; } = 0.05;

@@ -127,6 +127,56 @@ public class SessionTests
         listener.Stop();
     }
 
+    [Fact]
+    public async Task Ctrl_FollowsTheDisplayStateAndSendsRestMode()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var listener = Listen(out var endPoint);
+        using var clientCipher = RpCipher.ForSession(TestTables.Value, Nonce, Morning);
+        using var consoleCipher = RpCipher.ForSession(TestTables.Value, Nonce, Morning);
+        var blocked = new TaskCompletionSource();
+        var shown = new TaskCompletionSource();
+
+        var console = Task.Run(async () =>
+        {
+            using var client = await listener.AcceptTcpClientAsync(timeout.Token);
+            var stream = client.GetStream();
+            await ReadHeadAsync(stream, timeout.Token);
+            await stream.WriteAsync("HTTP/1.1 200 OK\r\n\r\n"u8.ToArray(), timeout.Token);
+
+            ulong consoleCounter = 0;
+            await stream.WriteAsync(Frame(CtrlMessageType.SessionId, consoleCipher.Encrypt(consoleCounter++, Encoding.ASCII.GetBytes("J" + ValidSessionId))), timeout.Token);
+            await stream.WriteAsync(Frame(CtrlMessageType.DisplayB, consoleCipher.Encrypt(consoleCounter++, [0x01, 0xFF])), timeout.Token);
+            await blocked.Task.WaitAsync(timeout.Token);
+            await stream.WriteAsync(Frame(CtrlMessageType.DisplayA, consoleCipher.Encrypt(consoleCounter++, [0x00])), timeout.Token);
+            await shown.Task.WaitAsync(timeout.Token);
+
+            var rest = new byte[8];
+            await stream.ReadExactlyAsync(rest, timeout.Token);
+            Assert.Equal(0u, BinaryPrimitives.ReadUInt32BigEndian(rest));
+            Assert.Equal((ushort)CtrlMessageType.GoToRest, BinaryPrimitives.ReadUInt16BigEndian(rest.AsSpan(4)));
+        });
+
+        await using var ctrl = await CtrlChannel.ConnectAsync(endPoint, RegistKey, clientCipher, SessionSecrets.Generate(), VideoCodec.Hevc, timeout.Token);
+        Assert.False(ctrl.ScreenHidden);
+        await ctrl.WaitForSessionIdAsync(null, TimeSpan.FromSeconds(5), timeout.Token);
+
+        await WaitUntilAsync(() => ctrl.ScreenHidden, timeout.Token);
+        blocked.SetResult();
+        await WaitUntilAsync(() => !ctrl.ScreenHidden, timeout.Token);
+        shown.SetResult();
+
+        await ctrl.GoToRestAsync(timeout.Token);
+        await console;
+        listener.Stop();
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition, CancellationToken cancellationToken)
+    {
+        while (!condition())
+            await Task.Delay(10, cancellationToken);
+    }
+
     private static byte[] Frame(CtrlMessageType type, byte[] encryptedPayload)
     {
         var frame = new byte[8 + encryptedPayload.Length];
