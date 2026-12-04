@@ -2,29 +2,33 @@ using System.Net;
 using System.Numerics;
 using Hexa.NET.ImGui;
 using Ignite.Core.Consoles;
+using Ignite.App.Streaming;
 using Ignite.Core.Updates;
+using Ignite.Psn;
 using Ignite.Protocol.Discovery;
 using Ignite.Psn.RemotePlay;
 using Ignite.Relay;
 
 namespace Ignite.App.Ui;
 
-/// <summary>The launcher: one card per paired console with a single main action.</summary>
+/// <summary>
+/// The launcher: one card per console, paired on this network or listed by PSN, with a single
+/// main action (docs/architecture.md#one-list-of-consoles).
+/// </summary>
 internal sealed class HomeScreen
 {
     private readonly AppServices _services;
     private readonly ForgetConsoleDialog _forget;
     private readonly WakeAndPlay _wake = new();
     private readonly BackgroundJob _wakeJob = new();
-    private readonly InternetPanel _internet;
+    private IReadOnlyList<ConsoleEntry> _entries = [];
     private string? _notice;
+    private Exception? _dismissedOnlineError;
 
     public HomeScreen(AppServices services, ForgetConsoleDialog forget)
     {
         _services = services;
         _forget = forget;
-        _internet = new InternetPanel(services.Internet);
-        _internet.PlayRequested += console => InternetPlayRequested?.Invoke(console);
     }
 
     public event Action<ConsoleEntry, StoredConsole>? PlayRequested;
@@ -34,37 +38,47 @@ internal sealed class HomeScreen
     /// <summary>The user wants to watch a friend's stream of the shared console.</summary>
     public event Action<IRelayedSession, string>? WatchRequested;
 
-    /// <summary>The user wants to play a console on another network through PSN.</summary>
+    /// <summary>The user wants to play a console through PSN.</summary>
     public event Action<PsnConsole>? InternetPlayRequested;
+
+    /// <summary>The stored sign-in cannot list consoles; the user should sign in again.</summary>
+    public event Action? SignInRequested;
 
     public void ShowNotice(string message) => _notice = message;
 
+    /// <summary>
+    /// Work that must go on whichever launcher page is open: discovery results, the PSN list,
+    /// turning a console on and following the shared console.
+    /// </summary>
+    public void Update()
+    {
+        _entries = _services.Browser.Snapshot();
+        _services.Online.Update();
+        UpdateWake(_entries);
+        _services.Sharing.Follow(_entries);
+    }
+
     public void Draw()
     {
-        var entries = _services.Browser.Snapshot();
-        UpdateWake(entries);
-        _services.Sharing.Follow(entries);
-
+        var consoles = PlayableConsoles.Merge(_entries, _services.Online.Consoles);
         Widgets.BeginColumn("home", 1120);
         Widgets.Space(24);
-        var paired = entries.Where(e => e.Registered).ToList();
         Widgets.Title("Your consoles");
-        Widgets.Muted(paired.Count == 0 ? "Pair your PS5 to get started." : "Pick a console to start playing.");
+        Widgets.Muted(consoles.Count == 0 ? "Sign in or pair your PS5 to get started." : "Pick a console to start playing.");
         Widgets.Space(6);
-        DrawBanners(entries);
+        DrawBanners(_entries, consoles);
 
-        if (paired.Count == 0)
+        if (consoles.Count == 0)
             DrawEmptyState();
         else
-            DrawGrid(paired);
+            DrawGrid(consoles);
 
-        _internet.Draw();
         _forget.Draw();
         Widgets.Space(40);
         Widgets.EndColumn();
     }
 
-    private void DrawBanners(IReadOnlyList<ConsoleEntry> entries)
+    private void DrawBanners(IReadOnlyList<ConsoleEntry> entries, IReadOnlyList<PlayableConsole> consoles)
     {
         foreach (var problem in _services.StartupProblems)
             Widgets.Banner(problem, Icons.CircleAlert, problem, Theme.Danger);
@@ -74,10 +88,36 @@ internal sealed class HomeScreen
             _wakeJob.ClearError();
         DrawSharingBanners(entries);
         DrawUpdateBanner();
+        DrawOnlineBanners();
 
-        var found = entries.FirstOrDefault(e => !e.Registered && e.State == ConsoleState.Ready);
+        // A console PSN lists already has a card that plays it without pairing.
+        var found = entries.FirstOrDefault(e => !e.Registered && e.State == ConsoleState.Ready && !consoles.Any(c => ReferenceEquals(c.Local, e)));
         if (found is not null && Widgets.Banner("found", Icons.Sparkles, $"New PS5 found on your network: {found.Name}", Theme.Accent, "Pair"))
             PairRequested?.Invoke();
+    }
+
+    private void DrawOnlineBanners()
+    {
+        var online = _services.Online;
+        if (_services.Account.AccountId is not null && !_services.Internet.Available)
+        {
+            if (Widgets.Banner("sign-in-again", Icons.User, "Sign in to PlayStation Network again to play without pairing and from other networks.", Theme.Accent, "Sign in"))
+                SignInRequested?.Invoke();
+            return;
+        }
+
+        if (online.Error is not { } error || ReferenceEquals(error, _dismissedOnlineError))
+            return;
+        if (error is PsnException { NeedsSignIn: true })
+        {
+            if (Widgets.Banner("online-error", Icons.User, StreamEndMessages.SignInAgain, Theme.Danger, "Sign in"))
+                SignInRequested?.Invoke();
+        }
+        else if (Widgets.Banner("online-error", Icons.CircleAlert, $"Could not get your consoles from PlayStation Network: {error.Message}", Theme.Danger, "Try again"))
+        {
+            _dismissedOnlineError = error;
+            online.Refresh();
+        }
     }
 
     private void DrawSharingBanners(IReadOnlyList<ConsoleEntry> entries)
@@ -142,13 +182,24 @@ internal sealed class HomeScreen
 
     private void DrawEmptyState()
     {
+        if (_services.Online.Loading)
+        {
+            Widgets.Space(30);
+            Widgets.Progress("Looking for your consoles on PlayStation Network...");
+            return;
+        }
+
         Widgets.Space(30);
         Widgets.BeginCard("empty");
         Widgets.Space(16);
         Widgets.Centered(Icons.Gamepad, Theme.HeroSize, Theme.TextMuted);
         Widgets.Space(6);
         Widgets.Centered("No consoles yet", Theme.HeadingSize, bold: true);
-        Widgets.Centered("Pair your PS5 once and it shows up here.", color: Theme.TextMuted);
+        Widgets.Centered(
+            _services.Internet.Available
+                ? "PlayStation Network lists no PS5 for your account. Pair one on this network instead."
+                : "Sign in to PlayStation Network and your consoles show up here, or pair one on this network.",
+            color: Theme.TextMuted);
         Widgets.Space(14);
         var width = Theme.Dp(240);
         ImGui.SetCursorPosX((ImGui.GetWindowWidth() - width) / 2);
@@ -158,38 +209,32 @@ internal sealed class HomeScreen
         Widgets.EndCard();
     }
 
-    private void DrawGrid(List<ConsoleEntry> paired)
+    private void DrawGrid(IReadOnlyList<PlayableConsole> consoles)
     {
         var size = Theme.Dp(300, 360);
         var spacing = Theme.Dp(20);
         var columns = Math.Max(1, (int)((ImGui.GetContentRegionAvail().X + spacing) / (size.X + spacing)));
-        for (var i = 0; i <= paired.Count; i++)
+        for (var i = 0; i <= consoles.Count; i++)
         {
             if (i % columns != 0)
                 ImGui.SameLine(0, spacing);
             else if (i > 0)
                 ImGui.Dummy(new Vector2(0, spacing - ImGui.GetStyle().ItemSpacing.Y));
 
-            if (i < paired.Count)
-            {
-                var stored = _services.Consoles.Find(paired[i].HostId);
-                if (stored is not null)
-                    DrawCard(paired[i], stored, size);
-            }
+            if (i < consoles.Count)
+                DrawCard(consoles[i], size);
             else if (Widgets.Tile("add-console", Icons.Plus, "Pair a console", size))
-            {
                 PairRequested?.Invoke();
-            }
         }
     }
 
-    private void DrawCard(ConsoleEntry entry, StoredConsole stored, Vector2 size)
+    private void DrawCard(PlayableConsole console, Vector2 size)
     {
-        var status = ConsoleStatus.For(entry, _wake.HostId == entry.HostId);
+        var status = ConsoleStatus.For(console, _wake.HostId == console.Id);
         var tone = ToneColor(status.Tone);
 
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Theme.Dp(20, 20));
-        ImGui.BeginChild(entry.HostId, size, ImGuiChildFlags.AlwaysUseWindowPadding | ImGuiChildFlags.Borders, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
+        ImGui.BeginChild(console.Id, size, ImGuiChildFlags.AlwaysUseWindowPadding | ImGuiChildFlags.Borders, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
         ImGui.PopStyleVar();
 
         var drawList = ImGui.GetWindowDrawList();
@@ -202,13 +247,16 @@ internal sealed class HomeScreen
         drawList.AddCircleFilled(artCenter, Theme.Dp(42), Theme.U32(Theme.WithAlpha(tone, 0.10f)));
         Widgets.DrawCentered(drawList, Theme.Regular, 56, artCenter, Theme.Text, Icons.Gamepad);
 
-        ImGui.SetCursorPos(new Vector2(size.X - Theme.Dp(56), Theme.Dp(16)));
-        if (Widgets.IconButton(Icons.EllipsisVertical, "menu", "More options"))
-            ImGui.OpenPopup("console-menu");
-        DrawMenu(entry);
+        if (console.Local is { } local)
+        {
+            ImGui.SetCursorPos(new Vector2(size.X - Theme.Dp(56), Theme.Dp(16)));
+            if (Widgets.IconButton(Icons.EllipsisVertical, "menu", "More options"))
+                ImGui.OpenPopup("console-menu");
+            DrawMenu(local);
+        }
 
         ImGui.SetCursorPosY(Theme.Dp(186));
-        Widgets.Text(entry.Name, Theme.HeadingSize, bold: true);
+        Widgets.Text(console.Name, Theme.HeadingSize, bold: true);
         Widgets.Dot(tone);
         ImGui.SameLine(0, Theme.Dp(8));
         Widgets.Text(status.Label, Theme.SmallSize + 1, tone, bold: true);
@@ -216,7 +264,7 @@ internal sealed class HomeScreen
             Widgets.Text(status.Detail, Theme.SmallSize, Theme.TextMuted);
 
         ImGui.SetCursorPosY(size.Y - Theme.Dp(20 + 44));
-        DrawAction(entry, stored, status.Action);
+        DrawAction(console, status.Action);
         ImGui.EndChild();
     }
 
@@ -225,36 +273,50 @@ internal sealed class HomeScreen
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Theme.Dp(8, 8));
         if (ImGui.BeginPopup("console-menu"))
         {
-            var sharing = _services.Sharing;
-            if (sharing.HostId == entry.HostId)
-            {
-                if (ImGui.Selectable($"{Icons.Share}  Stop sharing"))
-                    sharing.Stop();
-            }
-            else if (ImGui.Selectable($"{Icons.Share}  Share with a friend", false, entry.Address is null ? ImGuiSelectableFlags.Disabled : ImGuiSelectableFlags.None))
-            {
-                sharing.Share(entry);
-            }
-
-            if (ImGui.Selectable($"{Icons.Trash}  Forget this console"))
-                _forget.Request(entry.HostId, entry.Name);
+            if (entry.Registered)
+                DrawPairedMenu(entry);
+            // Pairing makes connections at home faster and lets Ignite wake the console without PSN.
+            else if (ImGui.Selectable($"{Icons.Plus}  Pair on this network"))
+                PairRequested?.Invoke();
             ImGui.EndPopup();
         }
 
         ImGui.PopStyleVar();
     }
 
-    private void DrawAction(ConsoleEntry entry, StoredConsole stored, ConsoleAction action)
+    private void DrawPairedMenu(ConsoleEntry entry)
+    {
+        var sharing = _services.Sharing;
+        if (sharing.HostId == entry.HostId)
+        {
+            if (ImGui.Selectable($"{Icons.Share}  Stop sharing"))
+                sharing.Stop();
+        }
+        else if (ImGui.Selectable($"{Icons.Share}  Share with a friend", false, entry.Address is null ? ImGuiSelectableFlags.Disabled : ImGuiSelectableFlags.None))
+        {
+            sharing.Share(entry);
+        }
+
+        if (ImGui.Selectable($"{Icons.Trash}  Forget this console"))
+            _forget.Request(entry.HostId, entry.Name);
+    }
+
+    private void DrawAction(PlayableConsole console, ConsoleAction action)
     {
         switch (action)
         {
-            case ConsoleAction.Play:
+            case ConsoleAction.Play when _services.Consoles.Find(console.Id) is { } stored:
                 if (Widgets.Button($"{Icons.Play}  Play", ButtonKind.Primary, Widgets.Fill))
-                    PlayRequested?.Invoke(entry, stored);
+                    PlayRequested?.Invoke(console.Local!, stored);
                 break;
             case ConsoleAction.WakeAndPlay:
                 if (Widgets.Button($"{Icons.Power}  Turn on and play", ButtonKind.Primary, Widgets.Fill))
-                    _wake.Begin(entry.HostId);
+                    _wake.Begin(console.Id);
+                break;
+            case ConsoleAction.PlayOverInternet:
+                if (Widgets.Button($"{Icons.Play}  Play", ButtonKind.Primary, Widgets.Fill))
+                    InternetPlayRequested?.Invoke(console.Online!);
+                ImGui.SetItemTooltip("Connects through PlayStation Network");
                 break;
             case ConsoleAction.Waking:
                 if (Widgets.Button("Cancel", ButtonKind.Secondary, Widgets.Fill))
@@ -297,7 +359,7 @@ internal sealed class HomeScreen
     {
         StatusTone.Ready => Theme.Success,
         StatusTone.Resting => Theme.Warning,
-        StatusTone.Working => Theme.Accent,
+        StatusTone.Working or StatusTone.Remote => Theme.Accent,
         _ => Theme.TextFaint,
     };
 }

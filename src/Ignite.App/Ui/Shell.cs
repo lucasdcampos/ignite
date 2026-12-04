@@ -43,6 +43,7 @@ internal sealed class Shell
         _home.PairRequested += OpenPairing;
         _home.WatchRequested += (session, name) => WatchRequested?.Invoke(session, name);
         _home.InternetPlayRequested += console => InternetPlayRequested?.Invoke(console);
+        _home.SignInRequested += () => Page = Page.Settings;
         _settings.BackRequested += () => Page = Page.Home;
         _settings.PairRequested += OpenPairing;
         _settings.SetupRequested += () =>
@@ -64,6 +65,7 @@ internal sealed class Shell
 
     public void Draw(StreamController? lastStream)
     {
+        _home.Update();
         ReportStreamEnd(lastStream);
         var viewport = ImGui.GetMainViewport();
         DrawBackground(viewport);

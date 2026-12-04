@@ -14,16 +14,16 @@ internal sealed class SetupFlow
 {
     public SetupStep Step { get; private set; }
 
-    /// <summary>Signing in is required to pair; pairing can be skipped and done later from the home screen.</summary>
-    public bool CanContinue(bool signedIn, bool hasPairedConsole) => Step switch
+    /// <summary>
+    /// Signing in is required. Pairing is optional: PSN lists the consoles of the account, and
+    /// pairing only makes connections at home faster (docs/architecture.md#one-list-of-consoles).
+    /// </summary>
+    public bool CanContinue(bool signedIn) => Step switch
     {
         SetupStep.SignIn => signedIn,
-        SetupStep.Pair => hasPairedConsole,
         SetupStep.Done => false,
         _ => true,
     };
-
-    public bool CanSkip => Step == SetupStep.Pair;
 
     public void Next()
     {

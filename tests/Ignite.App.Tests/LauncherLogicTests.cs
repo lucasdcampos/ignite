@@ -5,6 +5,7 @@ using Ignite.Core.Settings;
 using Ignite.Core.Storage;
 using Ignite.Protocol;
 using Ignite.Protocol.Discovery;
+using Ignite.Psn.RemotePlay;
 
 namespace Ignite.App.Tests;
 
@@ -71,38 +72,63 @@ public sealed class LauncherLogicTests : IDisposable
     [InlineData(ConsoleState.Standby, true, true, "Working", "Waking")]
     [InlineData(ConsoleState.Unknown, true, false, "Offline", "Unavailable")]
     [InlineData(ConsoleState.Ready, false, false, "Offline", "Unavailable")]
-    public void ConsoleStatus_PicksTheMainAction(ConsoleState state, bool hasAddress, bool waking, string tone, string action)
+    public void ConsoleStatus_PicksTheMainActionOfAPairedConsole(ConsoleState state, bool hasAddress, bool waking, string tone, string action)
     {
-        var status = ConsoleStatus.For(Entry(state) with { Address = hasAddress ? IPAddress.Loopback : null }, waking);
+        var entry = Entry(state) with { Address = hasAddress ? IPAddress.Loopback : null };
+        var status = ConsoleStatus.For(new PlayableConsole(entry.Name, entry, null), waking);
+
+        Assert.Equal(Enum.Parse<StatusTone>(tone), status.Tone);
+        Assert.Equal(Enum.Parse<ConsoleAction>(action), status.Action);
+    }
+
+    [Theory]
+    [InlineData(true, ConsoleState.Ready, "Ready", "Play")]
+    [InlineData(true, ConsoleState.Standby, "Resting", "WakeAndPlay")]
+    [InlineData(true, ConsoleState.Unknown, "Remote", "PlayOverInternet")]
+    [InlineData(false, ConsoleState.Ready, "Ready", "PlayOverInternet")]
+    [InlineData(false, ConsoleState.Standby, "Resting", "PlayOverInternet")]
+    public void ConsoleStatus_PlaysThroughPsnWhenThePairedPathIsNotThere(bool paired, ConsoleState state, string tone, string action)
+    {
+        var entry = Entry(state) with { Registered = paired };
+        var status = ConsoleStatus.For(new PlayableConsole(entry.Name, entry, new PsnConsole("aa", entry.Name, true)), waking: false);
 
         Assert.Equal(Enum.Parse<StatusTone>(tone), status.Tone);
         Assert.Equal(Enum.Parse<ConsoleAction>(action), status.Action);
     }
 
     [Fact]
-    public void ConsoleStatus_ShowsTheRunningGame()
+    public void ConsoleStatus_PlaysAConsoleOnlyPsnListsOverTheInternet()
     {
-        Assert.Equal("Astro Bot", ConsoleStatus.For(Entry(ConsoleState.Ready) with { RunningApp = "Astro Bot" }, waking: false).Detail);
+        var away = ConsoleStatus.For(new PlayableConsole("PS5", null, new PsnConsole("aa", "PS5", true)), waking: false);
+        var disabled = ConsoleStatus.For(new PlayableConsole("PS5", null, new PsnConsole("aa", "PS5", false)), waking: false);
+
+        Assert.Equal((StatusTone.Remote, ConsoleAction.PlayOverInternet), (away.Tone, away.Action));
+        Assert.Equal((StatusTone.Offline, ConsoleAction.Unavailable), (disabled.Tone, disabled.Action));
+        Assert.Equal("Remote Play is off", disabled.Label);
     }
 
     [Fact]
-    public void SetupFlow_RequiresSignInAndLetsPairingBeSkipped()
+    public void ConsoleStatus_ShowsTheRunningGame()
+    {
+        var entry = Entry(ConsoleState.Ready) with { RunningApp = "Astro Bot" };
+        Assert.Equal("Astro Bot", ConsoleStatus.For(new PlayableConsole(entry.Name, entry, null), waking: false).Detail);
+    }
+
+    [Fact]
+    public void SetupFlow_RequiresSignInAndLeavesPairingOptional()
     {
         var flow = new SetupFlow();
-        Assert.True(flow.CanContinue(signedIn: false, hasPairedConsole: false));
+        Assert.True(flow.CanContinue(signedIn: false));
         flow.Back();
         Assert.Equal(SetupStep.Welcome, flow.Step);
 
         flow.Next();
-        Assert.False(flow.CanContinue(signedIn: false, hasPairedConsole: false));
-        Assert.True(flow.CanContinue(signedIn: true, hasPairedConsole: false));
-        Assert.False(flow.CanSkip);
+        Assert.False(flow.CanContinue(signedIn: false));
+        Assert.True(flow.CanContinue(signedIn: true));
 
         flow.Next();
         Assert.Equal(SetupStep.Pair, flow.Step);
-        Assert.False(flow.CanContinue(signedIn: true, hasPairedConsole: false));
-        Assert.True(flow.CanSkip);
-        Assert.True(flow.CanContinue(signedIn: true, hasPairedConsole: true));
+        Assert.True(flow.CanContinue(signedIn: true));
 
         flow.Next();
         flow.Next();
@@ -110,7 +136,7 @@ public sealed class LauncherLogicTests : IDisposable
         flow.Next();
         flow.Back();
         Assert.Equal(SetupStep.Done, flow.Step);
-        Assert.False(flow.CanContinue(signedIn: true, hasPairedConsole: true));
+        Assert.False(flow.CanContinue(signedIn: true));
     }
 
     [Fact]
@@ -125,6 +151,8 @@ public sealed class LauncherLogicTests : IDisposable
             fresh.Consoles.Save(new StoredConsole("PS5", "PS5", null, "00", "", "", 0));
             Assert.False(fresh.NeedsSetup);
             fresh.Consoles.Remove("PS5");
+            fresh.Account.Save(PsnAccountId.FromUserId(1), refreshToken: "refresh");
+            Assert.False(fresh.NeedsSetup);
             fresh.Settings.Save(fresh.Settings.Current with { SetupCompleted = true });
         }
 

@@ -2,7 +2,8 @@
 
 ## Goals
 
-- Sign in with a PSN account, register a PS5 on the local network, stream and play.
+- Sign in with a PSN account and play the account's consoles, or pair a PS5 on the local
+  network, then stream and play.
 - Play from another network without opening router ports: PSN introduces the client and the
   console, and both punch through their NATs ([internet connection](#internet-connection)).
 - Low latency, correct rendering, configurable quality (resolution, fps, codec, HDR, bitrate).
@@ -100,17 +101,21 @@ The UI targets people who just want to play, so every page has one obvious actio
 technical options stay behind "Customize" and "Advanced".
 
 - `Ui/Shell` draws the window chrome (background, top bar) and switches between pages:
-  - **Setup** (first run): welcome, sign in, pair, quality, done. It is shown until
-    `settings.json` records `SetupCompleted`; installations that already have an account and a
-    paired console skip it. Pairing can be skipped and done later; "I'll do this later" skips
-    the whole setup. Settings > Advanced can run it again.
-  - **Home**: one card per paired console with a single main button: *Play* when the console
-    is ready, *Turn on and play* in rest mode (`WakeAndPlay` sends wake-up packets every 10 s
-    and launches as soon as discovery reports the console ready, giving up after 60 s), or a
-    disabled *Not available* when it is not found. The card's menu shares the console with a
-    friend or stops sharing it. Banners report start-up problems, why the last stream ended,
-    unpaired consoles found on the network and, while a console is shared, the addresses to
-    give the friend and how many computers are connected.
+  - **Setup** (first run): welcome, sign in, pair (optional), quality, done. It is shown until
+    `settings.json` records `SetupCompleted`; installations that are signed in and have a
+    paired console or a refresh token skip it. "I'll do this later" skips the whole setup.
+    Settings > Advanced can run it again.
+  - **Home**: one card per console ([one list of consoles](#one-list-of-consoles)) with a
+    single main button: *Play* when the console is ready, *Turn on and play* for a paired
+    console in rest mode (`WakeAndPlay` sends wake-up packets every 10 s and launches as soon
+    as discovery reports the console ready, giving up after 60 s), *Play* through PSN for any
+    other console PSN lists, or a disabled button when it cannot be played. The card's menu
+    shares a paired console with a friend, stops sharing it or forgets it, and offers pairing
+    for an unpaired console seen on the network. Banners report start-up problems, why the
+    last stream ended, unpaired consoles found on the network that PSN does not list, a PSN
+    sign-in that must be renewed or a failed PSN list, and, while a console is shared, the
+    addresses to give the friend and how many computers are connected. `HomeScreen.Update`
+    runs on every launcher page, so turning a console on goes on while Settings is open.
   - **Pair**: sign in when needed, pick a discovered console, type the PIN. "Can't find your
     console?" searches a typed address and says what happened: still looking, found, already
     paired, or nothing answered within 6 s (with hints about the address, the VPN and sharing).
@@ -302,9 +307,10 @@ The protocol is described in [PSN Remote Play session](protocol/15-psn-session.m
   each request, so leaving a session that outlived its first token still works. The connector
   opens the PSN session, punches the ctrl path and hands the data path puncher to the session. The PSN session lives as long as the stream and is left
   when the stream ends.
-- In the app, the home screen's "Over the internet" section lists the account's consoles
-  from PSN and plays one with `StreamController.StartOverInternet`. A spectator link is not
-  offered over the internet, and the "Remote Play in use" retry of LAN sessions is not used.
+- In the app, every console PSN lists gets a card on the home screen
+  ([one list of consoles](#one-list-of-consoles)) and is played with
+  `StreamController.StartOverInternet`. A spectator link is not offered over the internet, and
+  the "Remote Play in use" retry of LAN sessions is not used.
 
 Not implemented yet: UPnP mappings, IPv6 candidates, and the many-socket port guessing for
 NATs with random port allocation (such NATs on both sides need console sharing).
@@ -315,6 +321,26 @@ the push channel), both punched paths (selected through the LAN candidate), regi
 session request and ctrl over RUDP, senkusha, and a 60 fps H.264 stream with audio. Not yet
 verified: a connection through real NATs (client on another network) and the login passcode
 over RUDP.
+
+## One list of consoles
+
+The internet connection works on the console's own network too (the punched paths then select
+LAN candidates) and registers at every connection, so a signed-in user can play without
+pairing, as with the official app. The home screen therefore shows one list:
+
+- `Ignite.Core/Internet/OnlineConsoles` keeps PSN's list of the account's consoles. It fetches
+  when a sign-in with a refresh token appears (or changes) and then every 5 minutes, retrying
+  a failure after 1 minute. The list is logged.
+- `Ignite.Core/Consoles/PlayableConsoles.Merge` joins it with the consoles of the network.
+  PSN's console duid and discovery's host id have nothing in common, so a PSN console is matched
+  by name, a paired console first. Paired consoles are always listed; an unpaired console of the
+  network is listed only when PSN lists it, since it cannot be played otherwise; a PSN console
+  that is not on the network is listed on its own.
+- `Ui/ConsoleStatus` picks the way to play: a paired console found on the network (ready or
+  in rest mode) is played directly, which connects faster and can wake it without the
+  internet; every other console PSN lists with Remote Play on is played through PSN, which
+  also wakes it from rest mode.
+- Pairing stays available, and is the only way without a PSN refresh token.
 
 ## Console sharing
 

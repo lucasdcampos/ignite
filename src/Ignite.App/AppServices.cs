@@ -28,6 +28,7 @@ internal sealed class AppServices : IAsyncDisposable
         Account = new AccountStore(Paths);
         Browser = new ConsoleBrowser(Consoles);
         Internet = new InternetConnector(_http, PsnOptions, Account, Tables, Log);
+        Online = new OnlineConsoles(Internet, Account, Log.CreateLogger<OnlineConsoles>());
 
         try
         {
@@ -54,6 +55,8 @@ internal sealed class AppServices : IAsyncDisposable
 
     public InternetConnector Internet { get; }
 
+    public OnlineConsoles Online { get; }
+
     public ConsoleSharing Sharing { get; } = new();
 
     public AppUpdater Updater { get; }
@@ -70,10 +73,11 @@ internal sealed class AppServices : IAsyncDisposable
     public PsnAuthClient CreatePsnAuth() => new(_http, PsnOptions);
 
     /// <summary>
-    /// True until the first-run setup is finished. Installations that already have an account
-    /// and a paired console (from before the setup existed) do not need it.
+    /// True until the first-run setup is finished. Installations that can already play (from
+    /// before the setup existed) do not need it: signed in, with a paired console or with the
+    /// refresh token that lists consoles on PSN.
     /// </summary>
-    public bool NeedsSetup => !Settings.Current.SetupCompleted && (Account.AccountId is null || Consoles.Consoles.Count == 0);
+    public bool NeedsSetup => !Settings.Current.SetupCompleted && (Account.AccountId is null || (Consoles.Consoles.Count == 0 && !Internet.Available));
 
     public async ValueTask DisposeAsync()
     {
