@@ -398,8 +398,8 @@ its own.
 ## Releases and updates
 
 Releases are built by `.github/workflows/release.yml` when a version tag (`v1.2.3`) is pushed.
-The version comes from the tag. For each platform the workflow publishes a self-contained
-build, downloads the previous release with `vpk download github` (so `vpk pack` can add a
+The version comes from the tag. For each platform the workflow runs the tests, publishes a
+self-contained build, downloads the previous release with `vpk download github` (so `vpk pack` can add a
 delta package) and packages it with Velopack. A last job uploads both platforms to one GitHub
 release. `vpk` is pinned as a local tool in `dotnet-tools.json`; keep it on the same version as
 the `Velopack` package.
@@ -440,6 +440,10 @@ restarting, and came back as 0.0.3 on the next start. The workflow published v0.
 verified: running the AppImage on Linux, and an update between two GitHub releases.
 
 ## Testing approach
+
+`.github/workflows/ci.yml` builds with warnings as errors and runs every test on Windows and
+Linux for each push to `main` and each pull request. SDL uses its dummy video and audio drivers
+there, since the runners have neither.
 
 - Protocol code is tested with known-answer vectors produced by a reference implementation
   (inputs chosen by us, only the outputs are kept) and with in-process fake consoles that
