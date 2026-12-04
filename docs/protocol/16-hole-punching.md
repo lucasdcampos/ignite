@@ -134,6 +134,12 @@ from older servers, `MAPPED-ADDRESS` (`0x0001`). Any public STUN server works, f
 `stun.l.google.com:19302`. The request is sent from the socket being punched, so the mapping
 it reveals is the one the console will reach.
 
+Ignite resolves its four servers in parallel, sends one request to each from the socket in
+list order and waits up to 2 s for all answers at once, matching them by transaction id; the
+first two answers, in the order their requests were sent, feed port prediction. Asking the
+servers one after the other would add a full timeout for every server that is down, on each of
+the two paths.
+
 ## Connectivity checks
 
 Checks are 88-byte UDP datagrams exchanged on the path's socket:

@@ -29,30 +29,60 @@ public static class StunClient
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(2);
 
     /// <summary>Asks one server and returns the mapped address, or null when it does not answer.</summary>
-    public static async Task<IPEndPoint?> QueryAsync(Socket socket, IPEndPoint server, CancellationToken cancellationToken = default)
+    public static async Task<IPEndPoint?> QueryAsync(Socket socket, IPEndPoint server, CancellationToken cancellationToken = default) =>
+        (await QueryAllAsync(socket, [server], cancellationToken))[0];
+
+    /// <summary>
+    /// Asks every server at once, in list order, and returns their mapped addresses in the same
+    /// order (null for a server that did not answer). One wait covers all of them, so a server
+    /// that is down costs no more than the others' answers.
+    /// </summary>
+    public static async Task<IPEndPoint?[]> QueryAllAsync(Socket socket, IReadOnlyList<IPEndPoint> servers, CancellationToken cancellationToken = default)
     {
-        var transactionId = RandomNumberGenerator.GetBytes(12);
-        var request = BuildRequest(transactionId);
+        var transactions = servers.Select(_ => RandomNumberGenerator.GetBytes(12)).ToArray();
+        var mapped = new IPEndPoint?[servers.Count];
         var buffer = new byte[512];
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(Timeout);
         try
         {
-            await socket.SendToAsync(request, SocketFlags.None, server, timeout.Token);
-            while (true)
+            for (var i = 0; i < servers.Count; i++)
+                await SendAsync(socket, BuildRequest(transactions[i]), servers[i], timeout.Token);
+
+            var pending = servers.Count;
+            while (pending > 0)
             {
                 var result = await socket.ReceiveFromAsync(buffer, SocketFlags.None, new IPEndPoint(IPAddress.Any, 0), timeout.Token);
-                if (TryParseResponse(buffer.AsSpan(0, result.ReceivedBytes), transactionId, out var mapped))
-                    return mapped;
+                var response = buffer.AsSpan(0, result.ReceivedBytes);
+                for (var i = 0; i < servers.Count; i++)
+                {
+                    if (mapped[i] is null && TryParseResponse(response, transactions[i], out var address))
+                    {
+                        mapped[i] = address;
+                        pending--;
+                    }
+                }
             }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return null;
         }
         catch (SocketException)
         {
-            return null;
+        }
+
+        return mapped;
+    }
+
+    // A server that cannot be reached (no route) is simply left unanswered.
+    private static async Task SendAsync(Socket socket, byte[] request, IPEndPoint server, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await socket.SendToAsync(request, SocketFlags.None, server, cancellationToken);
+        }
+        catch (SocketException)
+        {
         }
     }
 

@@ -57,6 +57,51 @@ public class PunchTests
     }
 
     [Fact]
+    public async Task StunQueryAll_AsksEveryServerAtOnceAndKeepsTheirOrder()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var first = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        using var silent = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        using var third = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        using var socket = PathPuncher.CreateSocket();
+        var firstMapping = new IPEndPoint(IPAddress.Parse("198.51.100.7"), 40000);
+        var thirdMapping = new IPEndPoint(IPAddress.Parse("198.51.100.7"), 40002);
+
+        // The third server answers first, so answers arrive out of order.
+        var servers = Task.Run(async () =>
+        {
+            var toFirst = await first.ReceiveAsync(timeout.Token);
+            var toThird = await third.ReceiveAsync(timeout.Token);
+            await third.SendAsync(StunAnswer(toThird.Buffer, thirdMapping), toThird.RemoteEndPoint, timeout.Token);
+            await first.SendAsync(StunAnswer(toFirst.Buffer, firstMapping), toFirst.RemoteEndPoint, timeout.Token);
+        });
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var mapped = await StunClient.QueryAllAsync(
+            socket,
+            [(IPEndPoint)first.Client.LocalEndPoint!, (IPEndPoint)silent.Client.LocalEndPoint!, (IPEndPoint)third.Client.LocalEndPoint!],
+            timeout.Token);
+
+        await servers;
+        Assert.Equal([firstMapping, null, thirdMapping], mapped);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), "One wait covers every server.");
+    }
+
+    private static byte[] StunAnswer(byte[] request, IPEndPoint mapped)
+    {
+        var response = new byte[32];
+        BinaryPrimitives.WriteUInt16BigEndian(response, 0x0101);
+        BinaryPrimitives.WriteUInt16BigEndian(response.AsSpan(2), 12);
+        request.AsSpan(4, 16).CopyTo(response.AsSpan(4));
+        BinaryPrimitives.WriteUInt16BigEndian(response.AsSpan(20), 0x0020);
+        BinaryPrimitives.WriteUInt16BigEndian(response.AsSpan(22), 8);
+        response[25] = 0x01;
+        BinaryPrimitives.WriteUInt16BigEndian(response.AsSpan(26), (ushort)(mapped.Port ^ 0x2112));
+        BinaryPrimitives.WriteUInt32BigEndian(response.AsSpan(28), BinaryPrimitives.ReadUInt32BigEndian(mapped.Address.GetAddressBytes()) ^ 0x2112A442);
+        return response;
+    }
+
+    [Fact]
     public void Serialize_WritesOfferInConsoleFieldOrder()
     {
         var message = new PunchMessage(PunchAction.Offer, 2, 0, new ConnectionRequest(0x1111, 0x2222, 2,

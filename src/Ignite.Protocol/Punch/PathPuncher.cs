@@ -112,17 +112,12 @@ public sealed partial class PathPuncher
         var port = ((IPEndPoint)socket.LocalEndPoint!).Port;
         var lan = new PunchCandidate(CandidateType.Local, new IPEndPoint(_localAddress(), port));
 
-        var mapped = new List<IPEndPoint>();
-        foreach (var server in _stunServers)
-        {
-            if (mapped.Count == 2)
-                break;
-            if (await ResolveAsync(server, cancellationToken) is { } address
-                && await StunClient.QueryAsync(socket, address, cancellationToken) is { } result)
-            {
-                mapped.Add(result);
-            }
-        }
+        // All servers are resolved and asked at once; port prediction needs the first two
+        // answers in the order the requests left the socket.
+        var servers = (await Task.WhenAll(_stunServers.Select(server => ResolveAsync(server, cancellationToken))))
+            .OfType<IPEndPoint>()
+            .ToList();
+        var mapped = (await StunClient.QueryAllAsync(socket, servers, cancellationToken)).OfType<IPEndPoint>().Take(2).ToList();
 
         if (mapped.Count == 0)
             return new LocalCandidates([lan], lan, lan);

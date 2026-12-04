@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ignite - PS5 Remote Play for Windows and Linux</title>
+  <meta name="description" content="An open source PlayStation 5 Remote Play client for Windows and Linux, with real control over stream quality.">
+  <link rel="icon" type="image/png" href="images/favicon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#top">
+        <img src="images/logo.png" alt="" width="32" height="32">
+        <span>Ignite</span>
+      </a>
+      <nav class="nav">
+        <a href="#features">Features</a>
+        <a href="#download">Download</a>
+        <a href="#about">About</a>
+        <a href="https://github.com/lucasdcampos/ignite">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container">
+        <img class="hero-logo" src="images/logo.png" alt="Ignite logo: a flame over a game controller" width="128" height="128">
+        <h1>Play your PS5 from your PC</h1>
+        <p class="lead">
+          An open source PlayStation 5 Remote Play client for Windows and Linux.
+          Sign in, pair your PS5, play, with real control over stream quality.
+        </p>
+        <div class="actions">
+          <a class="button primary" href="#download">Download</a>
+          <a class="button" href="https://github.com/lucasdcampos/ignite">View on GitHub</a>
+        </div>
+        <img class="screenshot" src="images/home.png" alt="Ignite home screen with a PS5 ready to play" width="1280" height="620">
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <div class="container">
+        <h2>Features</h2>
+        <div class="grid">
+          <article class="card">
+            <h3>Guided setup</h3>
+            <p>A first-run setup walks you through PSN sign-in, pairing and stream quality.</p>
+          </article>
+          <article class="card">
+            <h3>Finds your console</h3>
+            <p>Consoles on the local network show up on their own, and Ignite wakes them from rest mode.</p>
+          </article>
+          <article class="card">
+            <h3>Your stream, your way</h3>
+            <p>360p to 1080p, 30 or 60 fps, H.264, HEVC or HEVC HDR, and a bitrate of up to 100 Mbps.</p>
+          </article>
+          <article class="card">
+            <h3>Hardware decoding</h3>
+            <p>D3D11VA on Windows and VAAPI on Linux, with a software fallback when the GPU cannot help.</p>
+          </article>
+          <article class="card">
+            <h3>DualSense ready</h3>
+            <p>Haptics and adaptive triggers on the DualSense, support for other gamepads, and a keyboard fallback.</p>
+          </article>
+          <article class="card">
+            <h3>Always up to date</h3>
+            <p>Ignite checks for new versions when it starts and asks before downloading one.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="download" class="section">
+      <div class="container">
+        <h2>Download</h2>
+        <div class="downloads">
+          <article class="card download">
+            <h3>Windows</h3>
+            <p>Installs for your user, no administrator rights needed. If Windows warns that the publisher is unknown, choose "More info", then "Run anyway".</p>
+            <a class="button primary" href="https://github.com/lucasdcampos/ignite/releases/latest/download/Ignite-win-x64-Setup.exe">Download installer</a>
+            <a class="minor" href="https://github.com/lucasdcampos/ignite/releases/latest/download/Ignite-win-x64-Portable.zip">or get the portable .zip</a>
+          </article>
+          <article class="card download">
+            <h3>Linux</h3>
+            <p>A single AppImage. Make it executable and run it:</p>
+            <pre><code>chmod +x Ignite-linux-x64.AppImage
+./Ignite-linux-x64.AppImage</code></pre>
+            <a class="button primary" href="https://github.com/lucasdcampos/ignite/releases/latest/download/Ignite-linux-x64.AppImage">Download AppImage</a>
+          </article>
+        </div>
+        <p class="note">
+          All versions and release notes are on the
+          <a href="https://github.com/lucasdcampos/ignite/releases">releases page</a>.
+        </p>
+      </div>
+    </section>
+
+    <section id="about" class="section">
+      <div class="container narrow">
+        <h2>About</h2>
+        <p>
+          Ignite aims to feel as simple as the official Remote Play app while giving you control
+          over resolution, frame rate, codec and bitrate. It is written in C# / .NET and is free
+          and open source under the MIT license.
+        </p>
+        <p>
+          The Remote Play protocol is documented in the repository, and contributions are welcome.
+          Read the <a href="https://github.com/lucasdcampos/ignite/blob/main/docs/architecture.md">architecture</a>,
+          the <a href="https://github.com/lucasdcampos/ignite/blob/main/docs/protocol/README.md">protocol documentation</a>
+          and the <a href="https://github.com/lucasdcampos/ignite/blob/main/AGENTS.md">contributor guidelines</a> to get started.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <p>
+        <a href="https://github.com/lucasdcampos/ignite">GitHub</a> ·
+        <a href="https://github.com/lucasdcampos/ignite/blob/main/LICENSE">MIT License</a>
+      </p>
+      <p class="legal">
+        Ignite is not affiliated with or endorsed by Sony Interactive Entertainment.
+        "PlayStation", "PS5" and "DualSense" are trademarks of Sony Interactive Entertainment Inc.
+      </p>
+    </div>
+  </footer>
+</body>
+</html>
