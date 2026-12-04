@@ -127,6 +127,31 @@ public sealed class CoreTests : IDisposable
     }
 
     [Fact]
+    public void ConsoleRegistry_UpdatesAddressesOfPairedConsolesOnly()
+    {
+        var registry = new ConsoleRegistry(new AppPaths(_directory));
+        registry.Save(new StoredConsole("A", "A", "192.168.0.10", "00", "", "", 0));
+
+        registry.UpdateAddress("a", "192.168.0.20");
+        registry.Remove("A");
+        registry.UpdateAddress("A", "192.168.0.30");
+        registry.UpdateAddress("B", "192.168.0.40");
+
+        Assert.Empty(new ConsoleRegistry(new AppPaths(_directory)).Consoles);
+    }
+
+    [Fact]
+    public void ConsoleRegistry_KeepsTheLatestAddress()
+    {
+        var registry = new ConsoleRegistry(new AppPaths(_directory));
+        registry.Save(new StoredConsole("A", "A", "192.168.0.10", "00", "", "", 0));
+
+        registry.UpdateAddress("a", "192.168.0.20");
+
+        Assert.Equal("192.168.0.20", new ConsoleRegistry(new AppPaths(_directory)).Find("A")!.LastAddress);
+    }
+
+    [Fact]
     public void ConsoleRegistry_RemovesConsole()
     {
         var registry = new ConsoleRegistry(new AppPaths(_directory));

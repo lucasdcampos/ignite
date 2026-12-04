@@ -61,17 +61,21 @@ public sealed class ConsoleRegistry
     public void Save(StoredConsole console)
     {
         lock (_lock)
-        {
-            _consoles = [.. _consoles.Where(c => !string.Equals(c.HostId, console.HostId, StringComparison.OrdinalIgnoreCase)), console];
-            JsonFile.Save(_path, _consoles, restrictAccess: true);
-        }
+            Replace(console);
     }
 
+    /// <summary>
+    /// Records where discovery last saw a paired console. Runs on the discovery thread, so the
+    /// lookup and the write share one lock: a console forgotten in between must stay forgotten.
+    /// </summary>
     public void UpdateAddress(string hostId, string address)
     {
-        var existing = Find(hostId);
-        if (existing is not null && existing.LastAddress != address)
-            Save(existing with { LastAddress = address });
+        lock (_lock)
+        {
+            var existing = _consoles.FirstOrDefault(c => string.Equals(c.HostId, hostId, StringComparison.OrdinalIgnoreCase));
+            if (existing is not null && existing.LastAddress != address)
+                Replace(existing with { LastAddress = address });
+        }
     }
 
     public void Remove(string hostId)
@@ -81,5 +85,11 @@ public sealed class ConsoleRegistry
             _consoles = [.. _consoles.Where(c => !string.Equals(c.HostId, hostId, StringComparison.OrdinalIgnoreCase))];
             JsonFile.Save(_path, _consoles, restrictAccess: true);
         }
+    }
+
+    private void Replace(StoredConsole console)
+    {
+        _consoles = [.. _consoles.Where(c => !string.Equals(c.HostId, console.HostId, StringComparison.OrdinalIgnoreCase)), console];
+        JsonFile.Save(_path, _consoles, restrictAccess: true);
     }
 }
