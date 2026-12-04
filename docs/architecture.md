@@ -143,7 +143,7 @@ technical options stay behind "Customize" and "Advanced".
     session to the same console. The console
     reports "in use" for a few seconds after a session ends, so every stream start retries
     the session request once per second for up to 20 s (`ConnectRetry`); a restart takes
-    about 10 s. `QualityEditor` and `PictureEditor` draw the same controls here and in
+    about 10 s. `QualityEditor` and `PictureEditor` (VSync, smooth motion, sharpness, saturation) draw the same controls here and in
     Settings. Rows of choices (`Widgets.Segmented`) use little padding, so four labels like
     "Medium" fit in the panel's width.
 - Every way a stream ends leads back to the launcher: closing the window while connecting or

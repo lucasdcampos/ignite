@@ -16,6 +16,8 @@ internal sealed class SettingsScreen
 
     private bool _showAdvanced;
     private bool _logCopied;
+    private float _maxLossPercent;
+    private string _ffmpegPath = "";
 
     public SettingsScreen(AppServices services, SignInPanel signIn, ForgetConsoleDialog forget)
     {
@@ -102,29 +104,14 @@ internal sealed class SettingsScreen
     {
         var settings = _services.Settings.Current;
         var fullscreen = settings.Fullscreen;
-        var vsync = settings.VSync;
         var hardware = settings.HardwareDecoding;
-        var smoothMotion = settings.SmoothMotion;
         var changed = Widgets.Toggle("Fullscreen while playing", "You can also switch any time with F11.", ref fullscreen);
-        changed |= Widgets.Toggle("VSync", "Avoids tearing. Turn it off for the lowest possible delay.", ref vsync);
         changed |= Widgets.Toggle("Hardware decoding", "Uses your graphics card to decode the video. Applies to the next stream.", ref hardware);
-        if (OperatingSystem.IsWindows())
-        {
-            changed |= Widgets.Toggle(
-                "Smooth motion (experimental)",
-                "Your graphics card adds in-between pictures, so a 30 fps stream looks like 60 fps. Choose 30 fps in the quality to use it. Adds about 20 ms of delay.",
-                ref smoothMotion);
-        }
-
         if (changed)
-            Save(settings with { Fullscreen = fullscreen, VSync = vsync, HardwareDecoding = hardware, SmoothMotion = smoothMotion });
+            Save(settings with { Fullscreen = fullscreen, HardwareDecoding = hardware });
 
-        if (OperatingSystem.IsWindows())
-        {
-            Widgets.Space(4);
-            if (PictureEditor.Draw(_services.Settings.Current, descriptions: true) is { } picture)
-                Save(picture);
-        }
+        if (PictureEditor.Draw(_services.Settings.Current, descriptions: true) is { } picture)
+            Save(picture);
     }
 
     private void DrawConsoles()
@@ -171,17 +158,23 @@ internal sealed class SettingsScreen
             return;
 
         var settings = _services.Settings.Current;
-        var maxLoss = (float)settings.MaxReportedPacketLoss * 100;
-        var ffmpegPath = settings.FfmpegPath ?? "";
+        if (!ImGui.IsAnyItemActive())
+        {
+            _maxLossPercent = (float)settings.MaxReportedPacketLoss * 100;
+            _ffmpegPath = settings.FfmpegPath ?? "";
+        }
 
+        // Edits are kept here and saved when they end, not on every frame of a drag or every keystroke.
         Widgets.Label("Highest packet loss reported to the console");
         ImGui.SetNextItemWidth(Widgets.Fill);
-        var changed = ImGui.SliderFloat("##loss", ref maxLoss, 0, 20, "%.0f %%");
+        ImGui.SliderFloat("##loss", ref _maxLossPercent, 0, 20, "%.0f %%");
+        var changed = ImGui.IsItemDeactivatedAfterEdit();
         Widgets.Text("Lower values keep the quality up on unstable networks; higher values let the console lower its bitrate sooner.", Theme.SmallSize, Theme.TextFaint);
 
         Widgets.Label("FFmpeg folder (optional, needs a restart)");
         ImGui.SetNextItemWidth(Widgets.Fill);
-        changed |= ImGui.InputTextWithHint("##ffmpeg", "Use the bundled FFmpeg", ref ffmpegPath, 512);
+        ImGui.InputTextWithHint("##ffmpeg", "Use the bundled FFmpeg", ref _ffmpegPath, 512);
+        changed |= ImGui.IsItemDeactivatedAfterEdit();
         Widgets.Text(_services.FfmpegVersion is { } version ? $"FFmpeg {version} loaded." : "FFmpeg is not loaded.", Theme.SmallSize, Theme.TextFaint);
         Widgets.Text($"Settings are stored in {_services.Paths.DataDirectory}", Theme.SmallSize, Theme.TextFaint);
         Widgets.Space(4);
@@ -191,10 +184,10 @@ internal sealed class SettingsScreen
 
         if (changed)
         {
-            Save(settings with
+            Save(_services.Settings.Current with
             {
-                MaxReportedPacketLoss = maxLoss / 100,
-                FfmpegPath = string.IsNullOrWhiteSpace(ffmpegPath) ? null : ffmpegPath.Trim(),
+                MaxReportedPacketLoss = _maxLossPercent / 100,
+                FfmpegPath = string.IsNullOrWhiteSpace(_ffmpegPath) ? null : _ffmpegPath.Trim(),
             });
         }
     }

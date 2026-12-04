@@ -51,7 +51,7 @@ so Ignite stores the refresh token (protected, see `docs/architecture.md`) and r
 each internet connection. The response may carry a new refresh token, which replaces the
 stored one.
 
-## Manual fallback
+## No manual fallback
 
-Ignite also accepts the base64 account id typed in directly, for users who obtained it
-elsewhere.
+A typed-in account id would be enough to pair on a LAN, but not to play over the internet,
+which needs the refresh token. Ignite therefore only signs in with the flow above.

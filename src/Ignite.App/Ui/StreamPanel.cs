@@ -141,16 +141,6 @@ internal sealed class StreamPanel
 
     private void DrawPicture()
     {
-        var settings = _settings.Current;
-        var vsync = settings.VSync;
-        if (Widgets.Toggle("VSync", "Avoids tearing. Off gives the lowest delay.", ref vsync))
-            _settings.Save(settings with { VSync = vsync });
-        if (!OperatingSystem.IsWindows())
-            return;
-
-        var smoothMotion = settings.SmoothMotion;
-        if (Widgets.Toggle("Smooth motion (experimental)", "Shows a 30 fps stream at 60. Adds about 20 ms of delay.", ref smoothMotion))
-            _settings.Save(_settings.Current with { SmoothMotion = smoothMotion });
         if (PictureEditor.Draw(_settings.Current, descriptions: false) is { } picture)
             _settings.Save(picture);
     }

@@ -21,7 +21,6 @@ internal sealed class SignInPanel
     private long _lastClipboardCheck;
     private string? _ignoredClipboard;
     private string _redirectUrl = "";
-    private string _manualAccountId = "";
     private string? _hint;
 
     public SignInPanel(AppServices services) => _services = services;
@@ -93,24 +92,6 @@ internal sealed class SignInPanel
         ImGui.SetNextItemWidth(Widgets.Fill);
         if (ImGui.InputTextWithHint("##redirect", "https://remoteplay.dl.playstation.net/remoteplay/redirect?code=...", ref _redirectUrl, 2048, ImGuiInputTextFlags.EnterReturnsTrue))
             TrySignIn(_redirectUrl);
-
-        Widgets.Text("Or enter your account ID (base64)", Theme.SmallSize, Theme.TextMuted);
-        ImGui.SetNextItemWidth(Theme.Dp(260));
-        ImGui.InputText("##account-id", ref _manualAccountId, 64);
-        ImGui.SameLine();
-        if (Widgets.Button("Save account ID"))
-        {
-            try
-            {
-                _services.Account.Save(PsnAccountId.FromBase64(_manualAccountId.Trim()));
-                _awaitingRedirect = false;
-                _hint = null;
-            }
-            catch (FormatException)
-            {
-                _hint = "The account ID must be 8 bytes in base64 (12 characters).";
-            }
-        }
     }
 
     private void OpenSignInPage()
