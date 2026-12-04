@@ -156,6 +156,26 @@ public sealed unsafe class LauncherRenderTests : IDisposable
         Assert.Equal(0, Render(() => panel.Draw(statistics, running, bottom)));
     }
 
+    [Theory]
+    [InlineData(600, 1000)]
+    [InlineData(1280, 720)]
+    [InlineData(2560, 1440)]
+    public void ScreenHiddenNoticeIsAWideCenteredLineInAnyOrientation(float width, float height)
+    {
+        ImGui.GetIO().DisplaySize = new Vector2(width, height);
+        Render(StreamOverlay.DrawScreenHidden);
+        var window = ImGuiP.FindWindowByName("screen-hidden");
+        var lineHeight = ImGui.GetFontSize();
+
+        // Wide and a few lines tall, never the full height of a narrow window.
+        Assert.True(window.Size.X >= Math.Min(width - Theme.Dp(32), Theme.Dp(300)), $"width {window.Size.X}");
+        Assert.True(window.Size.X <= width - Theme.Dp(32) + 1, $"width {window.Size.X}");
+        Assert.True(window.Size.Y < height / 4, $"height {window.Size.Y}");
+        Assert.True(window.Size.Y >= lineHeight, $"height {window.Size.Y}");
+        Assert.Equal(width / 2, window.Pos.X + (window.Size.X / 2), 1);
+        Assert.True(window.Pos.Y + window.Size.Y < height - Theme.Dp(StreamToolbar.Clearance), "The notice stays above the controls.");
+    }
+
     [Fact]
     public void QualitySummaryNamesEveryValue()
     {

@@ -167,8 +167,11 @@ technical options stay behind "Customize" and "Advanced".
   ("The connection was lost. Reconnecting..."); a second loss before the new stream plays
   ends on the launcher.
 - While the console reports that it cannot display the picture (`RP-Prohibit`, or the ctrl
-  display state messages), a line at the top of the stream says that the PS5 hides this screen,
-  since the picture is then the console's blocked screen.
+  display state messages), a notice at the top of the stream says that the PS5 hides this
+  screen, since the picture is then the console's blocked screen. Its width is set before it is
+  drawn (the text's width, at most 640 dp and the window minus 16 dp margins) and only its height
+  follows the text, which wraps between words beside the icon; an auto-sized window would
+  shrink to one character per line. It stays above the toolbar in a portrait window too.
 - `Ui/Widgets` builds the controls (buttons, cards, toggles, option cards, steps, banners) on
   top of Dear ImGui items, so keyboard and gamepad navigation keep working; custom-drawn items
   draw their own focus ring. Escape or the gamepad's Circle button goes back from secondary

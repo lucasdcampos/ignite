@@ -95,17 +95,42 @@ internal sealed class StreamOverlay
         ImGui.End();
     }
 
-    /// <summary>Says why the picture is a blocked screen, at the top of the window.</summary>
-    private static void DrawScreenHidden()
+    /// <summary>
+    /// Says why the picture is a blocked screen, centered at the top of the window. The width is
+    /// fixed before the window is drawn: wrapped text in an auto-sized window would shrink it to
+    /// one character per line. Only the height follows the text.
+    /// </summary>
+    internal static void DrawScreenHidden()
     {
+        const string message = "Your PS5 hides this screen from Remote Play. Some apps and system screens cannot be streamed.";
+        const float maxWidth = 640;
+        const float margin = 16;
+        const float top = 20;
+
         var viewport = ImGui.GetMainViewport();
-        ImGui.SetNextWindowPos(viewport.WorkPos + new Vector2(viewport.WorkSize.X / 2, Theme.Dp(20)), ImGuiCond.Always, new Vector2(0.5f, 0));
+        var padding = ImGui.GetStyle().WindowPadding;
+        ImGui.PushFont(Theme.Regular, Theme.SmallSize);
+        var iconWidth = ImGui.CalcTextSize(Icons.Info).X + Theme.Dp(10);
+        var textWidth = ImGui.CalcTextSize(message).X;
+        ImGui.PopFont();
+
+        // As wide as the text needs, but never wider than the window minus its margins.
+        var available = MathF.Max(Theme.Dp(160), viewport.WorkSize.X - Theme.Dp(margin * 2));
+        var width = MathF.Min(MathF.Min(Theme.Dp(maxWidth), available), iconWidth + textWidth + (padding.X * 2) + 1);
+        // Never down into the controls at the bottom.
+        var maxHeight = MathF.Max(Theme.Dp(40), viewport.WorkSize.Y - Theme.Dp(top + StreamToolbar.Clearance + margin));
+
+        ImGui.SetNextWindowPos(viewport.WorkPos + new Vector2(viewport.WorkSize.X / 2, Theme.Dp(top)), ImGuiCond.Always, new Vector2(0.5f, 0));
+        ImGui.SetNextWindowSizeConstraints(new Vector2(width, 0), new Vector2(width, maxHeight));
         ImGui.SetNextWindowBgAlpha(0.85f);
         ImGui.Begin(
             "screen-hidden",
             ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoSavedSettings
             | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoInputs);
-        Widgets.Text($"{Icons.Info}  Your PS5 hides this screen from Remote Play. Some apps and system screens cannot be streamed.", Theme.SmallSize);
+        Widgets.Text(Icons.Info, Theme.SmallSize);
+        // One wrapped text item: every line starts where the first one does, beside the icon.
+        ImGui.SameLine(0, Theme.Dp(10));
+        Widgets.Text(message, Theme.SmallSize);
         ImGui.End();
     }
 
